@@ -124,7 +124,7 @@ h1, h2, h3, p { margin: 0; }
 pre, code, kbd { font-family: var(--mono); }
 pre { margin: 0; tab-size: 4; }
 progress { display: block; width: 100%; height: 5px; accent-color: var(--status); }
-.studio { height: 100dvh; min-height: 300px; display: grid; grid-template-rows: 47px minmax(0, 1fr) 24px; }
+.studio { height: 100dvh; min-height: 300px; display: grid; grid-template-rows: 47px auto minmax(0, 1fr) 24px; }
 .title-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 16px; background: var(--title-bg); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
 .brand strong { font-weight: 650; color: var(--heading); }
@@ -133,6 +133,9 @@ progress { display: block; width: 100%; height: 5px; accent-color: var(--status)
 .account-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; color: var(--subtle-text); font-size: 12px; }
 .account-action.btn { color: var(--blue-text); }
 .theme-toggle { width: 31px; padding: 0; }
+.welcome-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 6px clamp(8px, 2vw, 24px); background: var(--card); border-bottom: 1px solid var(--border); color: var(--heading); }
+.welcome-bar strong { min-width: 0; overflow-wrap: anywhere; font-size: clamp(14px, 2vw, 18px); font-weight: 650; }
+.welcome-bar button { flex: none; }
 .mode-switch { display: flex; gap: 3px; padding: 3px; background: var(--switch-bg); border: 1px solid var(--border); border-radius: 7px; }
 .mode-switch button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 4px; color: var(--subtle-text); white-space: nowrap; }
 .mode-switch button[aria-pressed=true] { color: var(--heading); background: var(--active-bg); }
@@ -346,12 +349,9 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 .tutor-form textarea { min-width: 0; resize: vertical; max-height: 24dvh; padding: 7px 8px; color: var(--text); background: var(--input-bg); border: 1px solid var(--control-border); border-radius: 5px; }
 .tutor-form textarea:focus-visible, .tutor-message pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tutor-actions { display: flex; justify-content: space-between; gap: 6px; }
-.tutor-toggle[aria-expanded=true] { color: var(--active-text); background: var(--active-bg); }
 .auth-content input, .username-picker input { min-width: 0; padding: 6px 8px; color: var(--text); background: var(--input-bg); border: 1px solid var(--control-border); border-radius: 4px; }
 .auth-content .otp-code { font-family: var(--mono); font-size: 18px; letter-spacing: .35em; max-width: 11rem; }
-.auth-actions, .oauth-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.oauth-buttons { padding-top: 12px; border-top: 1px solid var(--border); }
-.oauth-buttons .btn { flex: 1 0 auto; justify-content: center; }
+.auth-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .quiz-sign-in, .leaderboard-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 1px solid var(--control-border); border-radius: 7px; }
 .quiz-sign-in { background: var(--active-bg); margin: 0 0 16px; }
 .quiz-sign-in p { color: var(--subtle-text); }
@@ -372,11 +372,9 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 }
 @media (max-width: 580px) {
   .account-name { display: none; }
-  .tutor-toggle { width: 31px; padding: 0; }
-  .tutor-toggle span { display: none; }
 }
 @media (max-width: 760px) {
-  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: 43px minmax(0, 1fr) 23px; }
+  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: 43px auto minmax(0, 1fr) 23px; }
   .title-bar { grid-template-columns: minmax(0, 1fr) auto auto; min-width: 0; gap: 6px; padding: 0 7px; }
   .brand { min-width: 0; }
   .brand-icon { flex: none; }

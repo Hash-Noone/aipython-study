@@ -24,8 +24,7 @@ export interface Profile { user: User; state: StudyState | null }
 export interface TutorContext { chapterId?: number; chapterTitle?: string; mode?: 'quiz' | 'study'; filename?: string }
 export interface TutorMessage { role: 'user' | 'assistant'; content: string }
 interface TutorQuestion { message: string; history?: TutorMessage[]; context?: TutorContext; sessionId?: string }
-export interface AuthProviders { google: boolean; apple: boolean; emailOtp: boolean }
-export type OAuthProvider = 'google' | 'apple'
+export interface AuthProviders { emailOtp: boolean }
 export type OtpPurpose = 'login' | 'verify'
 export interface LeaderboardEntry {
   rank: number
@@ -37,7 +36,7 @@ export interface LeaderboardEntry {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public code?: string) { super(message) }
 }
 
 export function readToken() {
@@ -58,7 +57,7 @@ async function request<T>(path: string, { token, body, ...options }: RequestInit
   const response = await fetch(base + '/api' + path, { ...options, headers, body })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    throw new ApiError(response.status, data?.error ?? 'The study server is unavailable. Try again later.')
+    throw new ApiError(response.status, data?.error ?? 'The study server is unavailable. Try again later.', data?.code)
   }
   return data
 }
@@ -75,8 +74,8 @@ export function requestOtp(email: string, purpose: OtpPurpose, token?: string) {
   return request<{ ok: true }>('/auth/otp/request', { method: 'POST', token, body: JSON.stringify({ email, purpose }) })
 }
 
-export function verifyOtp(email: string, code: string, purpose: OtpPurpose, token?: string) {
-  return request<Profile & { token: string }>('/auth/otp/verify', { method: 'POST', token, body: JSON.stringify({ email, code, purpose }) })
+export function verifyOtp(email: string, code: string, purpose: OtpPurpose, token?: string, username?: string) {
+  return request<Profile & { token: string }>('/auth/otp/verify', { method: 'POST', token, body: JSON.stringify({ email, code, purpose, username }) })
 }
 
 export function updateUsername(token: string, username: string) {
@@ -85,10 +84,6 @@ export function updateUsername(token: string, username: string) {
 
 export function getLeaderboard(signal: AbortSignal) {
   return request<{ leaderboard: LeaderboardEntry[] }>('/leaderboard', { signal })
-}
-
-export function oauthUrl(provider: OAuthProvider) {
-  return base + '/api/auth/oauth/' + provider
 }
 
 export const usernamePattern = '[A-Za-z0-9_\\-]{3,24}'

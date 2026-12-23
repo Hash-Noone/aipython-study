@@ -9,6 +9,7 @@ import { Leaderboard } from './components/Leaderboard'
 import { filtered, filters, Quiz, QuizRoadmap } from './components/Quiz'
 import type { Filter } from './components/Quiz'
 import { TutorChat } from './components/TutorChat'
+import { WelcomeBar } from './components/WelcomeBar'
 import { Workbench } from './components/Workbench'
 import { defaultLocation, guide, locationHash, parseLocation } from './utils/location'
 import type { Location, Target } from './utils/location'
@@ -47,12 +48,6 @@ const mobileLayout = window.matchMedia('(max-width: 760px)')
 export default function App() {
   const [initialSelection] = useState(readSelection)
   const [initialHash] = useState(() => parseLocation(window.location.hash))
-  const [oauthReturn] = useState(() => {
-    const hash = window.location.hash
-    const token = /^#auth-token=([\w-]+\.[\w-]+\.[\w-]+)$/.exec(hash)?.[1]
-    const error = /^#auth-error=(google|apple)$/.exec(hash)?.[1]
-    return { token, error }
-  })
   const [location, setLocation] = useState<Location>(() => initialHash ?? readLastLocation()
     ?? { mode: 'quiz', chapter: initialSelection.chapter })
   const [filter, setFilter] = useState(initialSelection.filter)
@@ -63,10 +58,8 @@ export default function App() {
   const [theme, setTheme] = useState(readTheme)
   const [session, setSession] = useState<Session | null>(null)
   const [updatedUser, setUpdatedUser] = useState<{ user: User; token: string }>()
-  const [restoring, setRestoring] = useState(() => Boolean(oauthReturn.token || readToken()))
-  const [auth, setAuth] = useState<AuthOptions | null>(() => oauthReturn.error ? {
-    initialError: `${oauthReturn.error === 'google' ? 'Google' : 'Apple'} sign-in did not finish. Try again or choose another sign-in method.`,
-  } : null)
+  const [restoring, setRestoring] = useState(() => Boolean(readToken()))
+  const [auth, setAuth] = useState<AuthOptions | null>(null)
   const [tutorOpen, setTutorOpen] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const restoreLocation = useRef(!initialHash)
@@ -108,25 +101,20 @@ export default function App() {
     }
   }
 
-  const restoreProfile = useEffectEvent((profile: Profile, token: string, keepGuest: boolean) =>
-    applyProfile(profile, token, restoreLocation.current, keepGuest))
+  const restoreProfile = useEffectEvent((profile: Profile, token: string) => applyProfile(profile, token, restoreLocation.current))
   useEffect(() => {
-    if (oauthReturn.token || oauthReturn.error) {
-      history.replaceState(history.state, '', window.location.pathname + window.location.search)
-    }
-    if (oauthReturn.token) storeToken(oauthReturn.token)
-    const token = oauthReturn.token ?? readToken()
+    const token = readToken()
     if (!token) return
     const request = new AbortController()
     void getProfile(token, request.signal).then((profile) => {
-      if (!request.signal.aborted && readToken() === token) restoreProfile(profile, token, Boolean(oauthReturn.token))
+      if (!request.signal.aborted && readToken() === token) restoreProfile(profile, token)
     }).catch((error) => {
       if (!request.signal.aborted && readToken() === token && error instanceof ApiError && error.status === 401) storeToken(null)
     }).finally(() => {
       if (!request.signal.aborted) setRestoring(false)
     })
     return () => request.abort()
-  }, [oauthReturn])
+  }, [])
 
   function signOut() {
     flushStudyState.current?.()
@@ -298,9 +286,13 @@ export default function App() {
     setDrawer(false)
   }
 
-  function verifyEmail() {
-    if (session && user) setAuth({ initialMode: 'otp', initialEmail: user.email, verificationToken: session.token,
+  function openEmailVerification(user: User, verificationToken: string, autoSendCode = false) {
+    setAuth({ initialMode: 'otp', initialEmail: user.email, verificationToken, autoSendCode,
       reason: 'We’ll email you a one-time code to confirm that this address belongs to you.' })
+  }
+
+  function verifyEmail() {
+    if (session && user) openEmailVerification(user, session.token)
   }
 
   function openTarget(target: Target | undefined) {
@@ -317,10 +309,6 @@ export default function App() {
         <button className="leaderboard-mode" aria-label="Leaderboard" aria-pressed={mode === 'leaderboard'} onClick={showLeaderboard}><Trophy size={16} /> <span>Leaderboard</span></button>
       </nav>
       <div className="workspace-controls">
-        <button className="btn tutor-toggle" aria-label="Ask Tutor" title="Ask Tutor" aria-haspopup="dialog"
-          aria-controls="tutor-chat" aria-expanded={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}>
-          <MessageSquare size={16} /><span>Ask Tutor</span>
-        </button>
         <button className="btn theme-toggle" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -335,6 +323,7 @@ export default function App() {
         </> : <button className="btn" disabled={restoring} onClick={() => setAuth({})}>Sign in</button>}
       </div>
     </header>
+    <WelcomeBar user={user} tutorOpen={tutorOpen} onOpenTutor={() => setTutorOpen(true)} />
     <main ref={workspace} className={'workspace ' + (drawerOpen ? 'drawer-open' : '')}>
       <nav className="activity-bar" aria-label="Activity bar">
         {mode !== 'leaderboard' && <button ref={drawerToggle} className="activity mobile-only" onClick={() => setDrawer(!drawerOpen)} title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded={drawerOpen}><PanelLeft size={21} /></button>}
@@ -376,11 +365,15 @@ export default function App() {
     </footer>
     <TutorChat key={user?.id ?? 'guest'} open={tutorOpen} onClose={() => setTutorOpen(false)}
       context={{ chapterId: activeChapter.id, chapterTitle: activeChapter.title, mode: mode === 'leaderboard' ? undefined : mode, filename: active?.filename }} />
-    {auth && <AuthModal {...auth} onClose={() => setAuth(null)} onSignIn={(profile) => {
+    {auth && <AuthModal key={auth.verificationToken ?? 'sign-in'} {...auth} onClose={() => setAuth(null)} onSignIn={(profile, createdWithPassword) => {
       if (auth.verificationToken) setUpdatedUser({ user: profile.user, token: auth.verificationToken })
       else {
         storeToken(profile.token)
         applyProfile(profile, profile.token, !auth.reason, true)
+        if (createdWithPassword && !profile.user.emailVerified) {
+          openEmailVerification(profile.user, profile.token, true)
+          return
+        }
       }
       setAuth(null)
     }} />}

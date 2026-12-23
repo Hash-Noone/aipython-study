@@ -1,35 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
-import { ApiError, getAuthProviders, oauthUrl, requestOtp, signIn, usernameHint, usernamePattern, verifyOtp } from '../utils/api'
-import type { AuthProviders, OAuthProvider, Profile } from '../utils/api'
+import { ApiError, getAuthProviders, requestOtp, signIn, usernameHint, usernamePattern, verifyOtp } from '../utils/api'
+import type { AuthProviders, Profile } from '../utils/api'
 
 export interface AuthOptions {
   initialMode?: 'otp' | 'login' | 'register'
   initialEmail?: string
   reason?: string
-  initialError?: string
   verificationToken?: string
+  autoSendCode?: boolean
 }
 
 interface AuthProps extends AuthOptions {
   onClose: () => void
-  onSignIn: (profile: Profile & { token: string }) => void
+  onSignIn: (profile: Profile & { token: string }, createdWithPassword: boolean) => void
 }
 
-const providers = [
-  { id: 'google', name: 'Google', keys: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' },
-  { id: 'apple', name: 'Apple', keys: 'APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, and APPLE_PRIVATE_KEY' },
-] as const
-
-export function AuthModal({ initialMode = 'otp', initialEmail = '', reason, initialError = '', verificationToken, onClose, onSignIn }: AuthProps) {
+export function AuthModal({ initialMode = 'otp', initialEmail = '', reason, verificationToken, autoSendCode = false, onClose, onSignIn }: AuthProps) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const codeInput = useRef<HTMLInputElement>(null)
+  const usernameInput = useRef<HTMLInputElement>(null)
+  const initialRequest = useRef<ReturnType<typeof requestOtp> | null>(null)
   const [mode, setMode] = useState(initialMode)
   const [email, setEmail] = useState(initialEmail)
   const [codeSent, setCodeSent] = useState(false)
-  const [error, setError] = useState(initialError)
+  const [needsUsername, setNeedsUsername] = useState(false)
+  const [error, setError] = useState('')
   const [availability, setAvailability] = useState<AuthProviders>()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(autoSendCode)
   const registered = mode === 'register'
   const isOtp = mode === 'otp'
   const purpose = verificationToken ? 'verify' : 'login'
@@ -44,16 +43,30 @@ export function AuthModal({ initialMode = 'otp', initialEmail = '', reason, init
     return () => { controller.abort(); element?.close() }
   }, [])
 
+  useEffect(() => {
+    if (!autoSendCode || !verificationToken) return
+    initialRequest.current ??= requestOtp(initialEmail, 'verify', verificationToken)
+    let active = true
+    void initialRequest.current.then(() => {
+      if (active) setCodeSent(true)
+    }, (failure) => {
+      if (active) setError(failure instanceof ApiError ? failure.message : 'Could not reach the study server. Try again later.')
+    }).finally(() => {
+      if (active) setBusy(false)
+    })
+    return () => { active = false }
+  }, [autoSendCode, initialEmail, verificationToken])
+
+  useEffect(() => {
+    if (needsUsername) usernameInput.current?.focus()
+    else if (codeSent) codeInput.current?.focus()
+  }, [codeSent, needsUsername])
+
   function changeMode(next: NonNullable<AuthOptions['initialMode']>) {
     setMode(next)
     setCodeSent(false)
+    setNeedsUsername(false)
     setError('')
-  }
-
-  function continueWith(provider: OAuthProvider, name: string, keys: string) {
-    if (availability?.[provider]) window.location.assign(oauthUrl(provider))
-    else if (availability) setError(name + ' sign-in is not configured. Set ' + keys + ' on the API server.')
-    else setError('Could not check sign-in availability. Try reopening this window.')
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -68,14 +81,16 @@ export function AuthModal({ initialMode = 'otp', initialEmail = '', reason, init
         setCodeSent(true)
         return
       }
-      const result = isOtp ? await verifyOtp(email, String(data.get('code')).trim(), purpose, verificationToken) : await signIn(mode, {
+      const username = data.get('username')?.toString().trim()
+      const result = isOtp ? await verifyOtp(email, String(data.get('code')).trim(), purpose, verificationToken, username) : await signIn(mode, {
         email,
         password: String(data.get('password')),
         name: registered ? String(data.get('name')) : undefined,
-        username: registered ? String(data.get('username')).trim() || undefined : undefined,
+        username,
       })
-      if (dialog.current?.open) onSignIn(result)
+      if (dialog.current?.open) onSignIn(result, registered)
     } catch (failure) {
+      if (isOtp && codeSent && failure instanceof ApiError && failure.code === 'USERNAME_REQUIRED') setNeedsUsername(true)
       setError(failure instanceof ApiError ? failure.message : 'Could not reach the study server. Try again later.')
     } finally {
       setBusy(false)
@@ -98,28 +113,27 @@ export function AuthModal({ initialMode = 'otp', initialEmail = '', reason, init
       </div>}
       <form onSubmit={submit}>
         {registered && <label><span>Name <span className="muted">(optional)</span></span><input name="name" autoComplete="name" maxLength={100} /></label>}
-        {registered && <label><span>Username <span className="muted">(optional)</span></span>
-          <input name="username" autoComplete="username" pattern={usernamePattern} maxLength={24} title={usernameHint} /></label>}
         <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254}
           value={email} onChange={(event) => setEmail(event.target.value)} readOnly={codeSent || Boolean(verificationToken)} autoFocus /></label>
         {isOtp ? <>
           {codeSent && <label key="code">Six-digit code<input className="otp-code" name="code" inputMode="numeric" autoComplete="one-time-code"
-            pattern="[0-9]{6}" maxLength={6} required ref={(input) => input?.focus()} /></label>}
+            pattern="[0-9]{6}" maxLength={6} required ref={codeInput} /></label>}
           {codeSent ? <p className="muted" role="status">Code sent. Check your email or spam folder.</p> :
             availability?.emailOtp === false && <p className="muted">Email delivery needs RESEND_API_KEY and a verified EMAIL_FROM sender on the API server.</p>}
         </> : <label>Password<input name="password" type="password" autoComplete={registered ? 'new-password' : 'current-password'}
           required minLength={registered ? 6 : undefined} maxLength={256} /></label>}
+        {(registered || needsUsername) && <label>Username
+          <input name="username" autoComplete="username" pattern={usernamePattern} maxLength={24} required
+            title={usernameHint} aria-describedby="auth-username-hint" ref={usernameInput} />
+          <small className="muted" id="auth-username-hint">{usernameHint} This is the name shown on the leaderboard.</small>
+        </label>}
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="auth-actions">
           <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : isOtp ? codeSent ? 'Verify code' : 'Send code' : registered ? 'Create account' : 'Sign in'}</button>
           {isOtp && codeSent && <button type="button" className="btn" disabled={busy}
-            onClick={() => { setCodeSent(false); setError('') }}>Use another code</button>}
+            onClick={() => { setCodeSent(false); setNeedsUsername(false); setError('') }}>Use another code</button>}
         </div>
       </form>
-      {!verificationToken && <div className="oauth-buttons" aria-label="Single sign-on">
-        {providers.map(({ id, name, keys }) => <button key={id} type="button" className="btn" disabled={busy}
-          onClick={() => continueWith(id, name, keys)}>Continue with {name}</button>)}
-      </div>}
     </div>
   </dialog>
 }
