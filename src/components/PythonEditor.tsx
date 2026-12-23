@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { CodeFile } from '../data'
 import { Beaker, ChevronDown, ChevronRight, Lightbulb, Play, RotateCcw } from 'lucide-react'
 import { CodeText } from './CodeText'
@@ -11,10 +11,12 @@ export function PythonEditor({ file, code, change, run, reset, busy }: {
   const [solution, setSolution] = useState(false)
   const highlight = useRef<HTMLPreElement>(null)
   const lineNumbers = useRef<HTMLDivElement>(null)
+  const tabMovesFocus = useRef(false)
+  const keyboardHint = useId()
   const lines = code.split('\n')
   return <div className="python-editor">
     <div className="editor-toolbar">
-      <div><strong>{file.title}</strong><p>{file.description}</p></div>
+      <div><h1 title={file.title}>{file.title}</h1><p>{file.description}</p></div>
       <div className="editor-actions">
         <button className="btn" onClick={reset} title="Reset code"><RotateCcw size={15} /> Reset</button>
         <button className="btn primary" onClick={run} disabled={busy} title="Run Python (Ctrl+Enter)"><Play size={15} /> Run Python</button>
@@ -35,11 +37,13 @@ export function PythonEditor({ file, code, change, run, reset, busy }: {
         {solution && <div className="solution"><pre><CodeText code={file.exercise.solution} /></pre><button className="btn" onClick={() => change(file.exercise!.solution)}>Load solution in editor</button></div>}
       </div>}
     </section>}
+    <p className="editor-keyboard-hint" id={keyboardHint}>Press Esc, then Tab to leave the editor.</p>
     <div className="code-editor">
       <div className="line-numbers" ref={lineNumbers} aria-hidden="true">{lines.map((_, index) => <div key={index}>{index + 1}</div>)}</div>
       <div className="code-input">
         <pre ref={highlight} aria-hidden="true"><CodeText code={code + '\n'} /></pre>
-        <textarea value={code} onChange={(event) => change(event.target.value)} aria-label={'Python code: ' + file.filename}
+        <textarea value={code} onChange={(event) => { tabMovesFocus.current = false; change(event.target.value) }}
+          aria-label={'Python code: ' + file.filename} aria-describedby={keyboardHint} onBlur={() => { tabMovesFocus.current = false }}
           autoCapitalize="none" spellCheck={false} autoComplete="off" autoCorrect="off" wrap="off"
           onScroll={(event) => {
             const { scrollTop, scrollLeft } = event.currentTarget
@@ -47,7 +51,8 @@ export function PythonEditor({ file, code, change, run, reset, busy }: {
             if (lineNumbers.current) lineNumbers.current.scrollTop = scrollTop
           }}
           onKeyDown={(event) => {
-            if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+            if (event.key === 'Escape') { tabMovesFocus.current = true; return }
+            if (event.key !== 'Tab' || tabMovesFocus.current || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
             event.preventDefault()
             const input = event.currentTarget
             const { selectionStart, selectionEnd } = input

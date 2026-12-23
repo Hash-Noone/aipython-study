@@ -20,8 +20,8 @@ const searchable = curriculum.flatMap<{ target: Target; label: string; text: str
     text: file.filename + ' ' + file.title + ' ' + file.description + ' ' + file.code })),
 ])
 
-export function Explorer({ panel, active, open, progress }: {
-  panel: Panel; active: Target | undefined; open(target: Target): void; progress: Progress
+export function Explorer({ panel, active, open, progress, drawerOpen }: {
+  panel: Panel; active: Target | undefined; open(target: Target): void; progress: Progress; drawerOpen: boolean
 }) {
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
   const [labs, setLabs] = useState(true)
@@ -32,6 +32,7 @@ export function Explorer({ panel, active, open, progress }: {
   const totals = stats(progress, curriculum)
   const studied = Object.keys(progress.studied).length
   const sections = curriculum.reduce((total, chapter) => total + chapter.sections.length, 0)
+  const Heading = drawerOpen ? 'h1' : 'header'
 
   function folder(chapter: Chapter) {
     const expandedNow = expanded[chapter.id] ?? active?.chapter.id === chapter.id
@@ -56,7 +57,7 @@ export function Explorer({ panel, active, open, progress }: {
   }
 
   return <aside className="sidebar study-sidebar">
-    <header className="sidebar-heading">{panelHeadings[panel]}</header>
+    <Heading className="sidebar-heading">{panelHeadings[panel]}</Heading>
     {panel === 'explorer' && <div className="sidebar-scroll tree">
       <div className="tree-title"><ChevronDown size={15} /> AIPYTHON STUDIO</div>
       {chapters.map(folder)}

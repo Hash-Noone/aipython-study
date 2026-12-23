@@ -13,14 +13,15 @@ export function filtered(filter: Filter) {
   return curriculum.filter((chapter) => filter === 'All' || chapter.track === (filter === 'AIPython PDF' ? 'pdf' : 'applied'))
 }
 
-export function QuizRoadmap({ chapter, filter, progress, onFilter, onChapter }: {
-  chapter: Chapter; filter: Filter; progress: Progress
+export function QuizRoadmap({ chapter, filter, progress, drawerOpen, onFilter, onChapter }: {
+  chapter: Chapter; filter: Filter; progress: Progress; drawerOpen: boolean
   onFilter(filter: Filter): void; onChapter(chapter: Chapter): void
 }) {
   const list = filtered(filter)
   const overall = stats(progress, curriculum)
+  const Heading = drawerOpen ? 'h1' : 'header'
   return <aside className="sidebar">
-    <header className="sidebar-heading">COURSE ROADMAP</header>
+    <Heading className="sidebar-heading">COURSE ROADMAP</Heading>
     <div className="roadmap-overview">
       <div className="row-between"><strong>Overall progress</strong><span>{overall.complete}/{curriculum.length}</span></div>
       <progress value={overall.complete} max={curriculum.length} aria-label="Chapters completed" />
@@ -52,12 +53,8 @@ function QuizCode({ code }: { code?: string }) {
   return code ? <pre className="quiz-code"><code><CodeText code={code} /></code></pre> : null
 }
 
-function mobileRoadmapOpen(drawer: boolean) {
-  return drawer && window.matchMedia('(max-width: 760px)').matches
-}
-
-export function Quiz({ chapter, next, progress, drawer, answer, retry, openStudy, onNext }: {
-  chapter: Chapter; next?: Chapter; progress: Progress; drawer: boolean
+export function Quiz({ chapter, next, progress, covered, answer, retry, openStudy, onNext }: {
+  chapter: Chapter; next?: Chapter; progress: Progress; covered: boolean
   answer(question: QuizQuestion, option: number): void; retry(): void; openStudy(): void; onNext(chapter: Chapter): void
 }) {
   const attempt = progress.answers[chapter.id] ?? {}
@@ -80,7 +77,7 @@ export function Quiz({ chapter, next, progress, drawer, answer, retry, openStudy
     const last = previous.current
     previous.current = { step, chosen }
     if (position !== step) setStep(step)
-    if (!main.current || mobileRoadmapOpen(drawer)) return
+    if (!main.current || covered) return
     if (last.step !== step) {
       main.current.scrollTop = 0
       heading.current?.focus({ preventScroll: true })
@@ -91,12 +88,13 @@ export function Quiz({ chapter, next, progress, drawer, answer, retry, openStudy
         button.scrollIntoView({ block: 'nearest' })
       }
     }
-  }, [chosen, drawer, position, step])
+  }, [chosen, covered, position, step])
 
   useEffect(() => {
+    if (covered) return
     const handle = (event: KeyboardEvent) => {
       const target = event.target
-      if (mobileRoadmapOpen(drawer) || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
           target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
       if (question && chosen === undefined && /^[1-4]$/.test(event.key)) {
         const option = Number(event.key) - 1
@@ -109,9 +107,9 @@ export function Quiz({ chapter, next, progress, drawer, answer, retry, openStudy
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [answer, question, chosen, drawer, step])
+  }, [answer, question, chosen, covered, step])
 
-  return <section ref={main} className="quiz-main" aria-label="Quiz questions">
+  return <section ref={main} className="quiz-main" aria-label="Quiz questions" inert={covered}>
     <div className="quiz-content">
       <div className="eyebrow"><BookOpen size={15} /> {chapter.track === 'applied' ? 'APPLIED DATA & AI' : 'AIPYTHON PDF'} <span>/</span> {chapter.track === 'applied' ? 'LAB' : 'CHAPTER'} {String(chapter.id).padStart(2, '0')}</div>
       <h1>{chapter.title}</h1>

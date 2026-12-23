@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronRight, Code2, FileText, Terminal, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, ChevronUp, Code2, FileText, Terminal, X } from 'lucide-react'
 import { curriculum } from '../data'
 import type { Chapter } from '../data'
 import { createPythonRunner } from '../utils/pyodide'
@@ -15,13 +15,14 @@ const terminalTabs = ['OUTPUT', 'PROBLEMS', 'PDF CHECKLIST'] as const
 type TerminalTab = typeof terminalTabs[number]
 const initialTarget = { chapter: curriculum[0], filename: guide }
 
-export function Workbench({ visible, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
-  visible: boolean; active: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
+export function Workbench({ visible, mobile, covered, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
+  visible: boolean; mobile: boolean; covered: boolean; active: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
   quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; open(target: Target | undefined): void
 }) {
   const [tabs, setTabs] = useState<Target[]>(() => visible ? [] : [initialTarget])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [terminal, setTerminal] = useState<TerminalTab>('OUTPUT')
+  const [terminalExpanded, setTerminalExpanded] = useState<boolean>()
   const [result, setResult] = useState<PythonResult>()
   const [ranFile, setRanFile] = useState('')
   const [runner] = useState(createPythonRunner)
@@ -31,15 +32,16 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
   const file = active?.chapter.files.find(({ filename }) => filename === active.filename)
   const code = selected && file ? drafts[selected] ?? file.code : ''
   const busy = status !== 'Ready'
+  const expanded = terminalExpanded ?? !mobile
 
   useEffect(() => {
     if (!active) return
     setTabs((current) => current.some((tab) => tabKey(tab) === selected) ? current : [...current, active])
   }, [active, selected])
-  useEffect(() => {
-    if (visible && selected) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [visible, selected, tabs])
   useEffect(() => () => runner.dispose(), [runner])
+  useLayoutEffect(() => {
+    if (visible) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [visible, selected])
   useEffect(() => {
     if (!visible || !active) return
     if (active.section) document.getElementById('section-' + active.section)?.scrollIntoView({ block: 'start' })
@@ -58,6 +60,7 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
   const run = useCallback(async () => {
     if (!file || busy) return
     setTerminal('OUTPUT')
+    setTerminalExpanded(true)
     setRanFile(file.filename)
     setResult(undefined)
     try {
@@ -68,7 +71,7 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
   }, [file, busy, code, runner, setStatus])
 
   useEffect(() => {
-    if (!visible) return
+    if (!visible || covered) return
     const handle = (event: KeyboardEvent) => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && file) {
         event.preventDefault()
@@ -77,14 +80,14 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [visible, file, run])
+  }, [visible, covered, file, run])
 
   const chapter = active?.chapter
   const pdfChapters = curriculum.filter((c) => c.track === 'pdf')
   return <div className="workbench" hidden={!visible}>
-    <Explorer panel={panel} active={active} open={open} progress={progress} />
-    <section className="editor-shell" aria-label="VS Code study editor">
-      <div className="tab-strip" aria-label="Open editor tabs">
+    <Explorer panel={panel} active={active} open={open} progress={progress} drawerOpen={covered} />
+    <section className={'editor-shell' + (expanded ? '' : ' terminal-collapsed')} aria-label="VS Code study editor" inert={covered}>
+      <div className="tab-strip" role="group" aria-label="Open editor tabs">
         {tabs.map((target, index) => <div key={tabKey(target)} ref={tabKey(target) === selected ? activeTab : undefined}
           className={'editor-tab ' + (tabKey(target) === selected ? 'current' : '')}>
           <button className="tab-select" aria-pressed={tabKey(target) === selected} title={target.chapter.title + ' / ' + target.filename}
@@ -96,9 +99,10 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
         </div>)}
       </div>
       {active && <nav className="breadcrumbs" aria-label="Editor path">
-        {active.chapter.track === 'applied' && <>applied_tracks <ChevronRight size={13} /></>}
-        {active.chapter.folderName} <ChevronRight size={13} /> {active.filename}
-        {active.section && <><ChevronRight size={13} /> §{active.section}</>}
+        {active.chapter.track === 'applied' && <><span>applied_tracks</span><ChevronRight size={13} /></>}
+        <span title={active.chapter.folderName}>{active.chapter.folderName}</span><ChevronRight size={13} />
+        <span className="breadcrumb-file" title={active.filename}>{active.filename}</span>
+        {active.section && <><ChevronRight size={13} /><span>§{active.section}</span></>}
       </nav>}
       <div className="editor-body" ref={editorBody}>
         {active && file && selected ? <PythonEditor key={selected} file={file} code={code}
@@ -106,15 +110,21 @@ export function Workbench({ visible, active, panel, progress, mark, toggleBookma
           reset={() => setDrafts((current) => ({ ...current, [selected]: file.code }))}
           run={() => void run()} busy={busy} />
           : active ? <StudyGuide target={active} progress={progress} mark={mark} toggleBookmark={toggleBookmark} open={open} quiz={quiz} />
-            : <div className="empty-editor"><Code2 size={40} /><h2>No file open</h2><p>Open a study guide or a Python file from the Explorer.</p></div>}
+            : <div className="empty-editor"><Code2 size={40} /><h1>No file open</h1><p>Open a study guide or a Python file from the Explorer.</p></div>}
       </div>
       <section className="terminal" aria-label="Integrated terminal">
         <div className="terminal-bar">
-          {terminalTabs.map((tab) => <button key={tab} aria-pressed={tab === terminal} onClick={() => setTerminal(tab)}>
+          {terminalTabs.map((tab) => <button key={tab} aria-pressed={tab === terminal}
+            onClick={() => { setTerminal(tab); setTerminalExpanded(true) }}>
             {tab}{tab === 'PROBLEMS' && !!result?.errors.length && <span>{result.errors.length}</span>}
           </button>)}
+          <button className="icon-button terminal-toggle" type="button" aria-expanded={expanded} aria-controls="terminal-content"
+            aria-label={expanded ? 'Collapse terminal' : 'Expand terminal'} onClick={() => setTerminalExpanded(!expanded)}>
+            {expanded ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+          </button>
         </div>
-        <div className="terminal-body" aria-live={terminal === 'PDF CHECKLIST' ? 'off' : 'polite'}>
+        <div id="terminal-content" className="terminal-body" role="region" aria-label="Terminal content" tabIndex={0}
+          hidden={!expanded} aria-live={terminal === 'PDF CHECKLIST' ? 'off' : 'polite'}>
           {terminal === 'OUTPUT' && <>
             {!ranFile ? <p className="terminal-empty"><Terminal size={15} /> Run a Python file to see output here. <kbd>Ctrl+Enter</kbd></p>
               : <><p className="terminal-command">$ python {ranFile}{busy ? ' · ' + status : result ? ' · ' + result.elapsed.toFixed(1) + ' ms' : ''}</p>
