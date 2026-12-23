@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import type { CodeFile } from '../data'
-import { Beaker, ChevronDown, ChevronRight, Lightbulb, Play, RotateCcw } from 'lucide-react'
+import { Beaker, Check, ChevronDown, ChevronRight, Lightbulb, Play, RotateCcw } from 'lucide-react'
 import { CodeText } from './CodeText'
 
-export function PythonEditor({ file, code, change, run, reset, busy }: {
-  file: CodeFile; code: string; change(value: string): void; run(): void; reset(): void; busy: boolean
+export function PythonEditor({ file, code, change, run, check, reset, busy }: {
+  file: CodeFile; code: string; change(value: string): void; run(): void; check?(): void; reset(): void; busy: boolean
 }) {
   const [exercise, setExercise] = useState(false)
   const [hint, setHint] = useState(false)
@@ -18,6 +18,7 @@ export function PythonEditor({ file, code, change, run, reset, busy }: {
       <div className="editor-actions">
         <button className="btn" onClick={reset} title="Reset code"><RotateCcw size={15} /> Reset</button>
         <button className="btn primary" onClick={run} disabled={busy} title="Run Python (Ctrl+Enter)"><Play size={15} /> Run Python</button>
+        {check && <button className="btn" onClick={check} disabled={busy}><Check size={15} /> Check Solution</button>}
       </div>
     </div>
     {file.exercise && <section className="exercise">

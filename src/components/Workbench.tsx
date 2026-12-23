@@ -11,6 +11,8 @@ import { PythonEditor } from './PythonEditor'
 
 const terminalTabs = ['OUTPUT', 'PROBLEMS', 'PDF CHECKLIST'] as const
 type TerminalTab = typeof terminalTabs[number]
+type RunAction = 'run' | 'check'
+interface FileRun { action: RunAction; code: string; result?: PythonResult }
 const initialTarget = { chapter: curriculum[0], filename: guide }
 
 export function Workbench({ visible, request, panel, progress, mark, quiz, status, setStatus, onChapter }: {
@@ -21,13 +23,16 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
   const [active, setActive] = useState<Target | undefined>(initialTarget)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [terminal, setTerminal] = useState<TerminalTab>('OUTPUT')
-  const [result, setResult] = useState<PythonResult>()
-  const [ranFile, setRanFile] = useState('')
+  const [runs, setRuns] = useState<Record<string, FileRun>>({})
   const [runner] = useState(createPythonRunner)
   const editorBody = useRef<HTMLDivElement>(null)
+  const activeTab = useRef<HTMLDivElement>(null)
   const selected = active && tabKey(active)
   const file = active?.chapter.files.find(({ filename }) => filename === active.filename)
   const code = selected && file ? drafts[selected] ?? file.code : ''
+  const fileRun = selected ? runs[selected] : undefined
+  const lastRun = fileRun?.action === 'check' && fileRun.code !== code ? undefined : fileRun
+  const result = lastRun?.result
   const busy = status !== 'Ready'
 
   const open = useCallback((target: Target, dismissDrawer = true) => {
@@ -38,6 +43,9 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
 
   useEffect(() => { if (request) open(request, false) }, [request, open])
   useEffect(() => () => runner.dispose(), [runner])
+  useEffect(() => {
+    if (visible) activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [visible, selected])
   useEffect(() => {
     if (!visible || !active) return
     if (active.section) document.getElementById('section-' + active.section)?.scrollIntoView({ block: 'start' })
@@ -54,17 +62,21 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
     }
   }
 
-  const run = useCallback(async () => {
-    if (!file || busy) return
+  const run = useCallback(async (action: RunAction = 'run') => {
+    if (!file || !selected || busy) return
+    const checkCode = file.exercise?.checkCode
+    if (action === 'check' && !checkCode) return
     setTerminal('OUTPUT')
-    setRanFile(file.filename)
-    setResult(undefined)
+    setRuns((current) => ({ ...current, [selected]: { action, code } }))
+    let result: PythonResult
     try {
-      setResult(await runner.run(code, setStatus))
+      const source = action === 'check' ? code + '\n\n' + checkCode : code
+      result = await runner.run(source, setStatus)
     } catch (error) {
-      setResult({ output: [], errors: [error instanceof Error ? error.message : String(error)], elapsed: 0 })
+      result = { output: [], errors: [error instanceof Error ? error.message : String(error)], failed: true, elapsed: 0 }
     }
-  }, [file, busy, code, runner, setStatus])
+    setRuns((current) => ({ ...current, [selected]: { action, code, result } }))
+  }, [file, selected, busy, code, runner, setStatus])
 
   useEffect(() => {
     if (!visible) return
@@ -84,7 +96,8 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
     <Explorer panel={panel} active={active} open={open} progress={progress} />
     <section className="editor-shell" aria-label="VS Code study editor">
       <div className="tab-strip" aria-label="Open editor tabs">
-        {tabs.map((target, index) => <div key={tabKey(target)} className={'editor-tab ' + (tabKey(target) === selected ? 'current' : '')}>
+        {tabs.map((target, index) => <div key={tabKey(target)} ref={tabKey(target) === selected ? activeTab : undefined}
+          className={'editor-tab ' + (tabKey(target) === selected ? 'current' : '')}>
           <button className="tab-select" aria-pressed={tabKey(target) === selected} title={target.chapter.title + ' / ' + target.filename}
             onClick={() => open({ ...target, section: undefined })}>
             {target.filename === guide ? <FileText size={15} className="readme-icon" /> : <Code2 size={15} className="python-icon" />}
@@ -102,7 +115,7 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
         {active && file && selected ? <PythonEditor key={selected} file={file} code={code}
           change={(value) => setDrafts((current) => ({ ...current, [selected]: value }))}
           reset={() => setDrafts((current) => ({ ...current, [selected]: file.code }))}
-          run={() => void run()} busy={busy} />
+          run={() => void run()} check={file.exercise?.checkCode ? () => void run('check') : undefined} busy={busy} />
           : active ? <StudyGuide target={active} progress={progress} mark={mark} open={open} quiz={quiz} />
             : <div className="empty-editor"><Code2 size={40} /><h2>No file open</h2><p>Open a study guide or a Python file from the Explorer.</p></div>}
       </div>
@@ -114,10 +127,14 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
         </div>
         <div className="terminal-body" aria-live={terminal === 'PDF CHECKLIST' ? 'off' : 'polite'}>
           {terminal === 'OUTPUT' && <>
-            {!ranFile ? <p className="terminal-empty"><Terminal size={15} /> Run a Python file to see output here. <kbd>Ctrl+Enter</kbd></p>
-              : <><p className="terminal-command">$ python {ranFile}{busy ? ' · ' + status : result ? ' · ' + result.elapsed.toFixed(1) + ' ms' : ''}</p>
-                {result?.output.length ? <pre>{result.output.join('\n')}</pre> : !busy && !result?.errors.length ? <p className="muted">(No output)</p> : null}
-                {result?.errors.length ? <pre className="bad">{result.errors.join('\n')}</pre> : null}
+            {!lastRun ? <p className="terminal-empty"><Terminal size={15} /> Run a Python file to see output here. <kbd>Ctrl+Enter</kbd></p>
+              : <><p className="terminal-command">{lastRun.action === 'check' ? 'Check ' : '$ python '}{file?.filename} · {result ? result.elapsed.toFixed(1) + ' ms' : status}</p>
+                {lastRun.action === 'check' && result && <div className={'feedback ' + (result.failed ? 'error' : 'success')}>
+                  <strong>{result.failed ? 'Check failed' : 'Check passed'}</strong>
+                  {result.failed && <p>{result.errors.at(-1)?.trim().split('\n').at(-1)}</p>}
+                </div>}
+                {result?.output.length ? <pre>{result.output.join('\n')}</pre> : result && !result.errors.length && lastRun.action === 'run' ? <p className="muted">(No output)</p> : null}
+                {result?.errors.length && (lastRun.action === 'run' || !result.failed) ? <pre className="bad">{result.errors.join('\n')}</pre> : null}
               </>}
           </>}
           {terminal === 'PROBLEMS' && (result?.errors.length ? <pre className="bad">{result.errors.join('\n')}</pre> : <p className="terminal-empty">No problems reported.</p>)}
