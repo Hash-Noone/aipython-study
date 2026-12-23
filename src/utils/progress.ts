@@ -73,8 +73,8 @@ function loadProgress() {
   return readProgress(localStorage.getItem(key))
 }
 
-function withProgressLock(commit: () => void) {
-  if (navigator.locks) void navigator.locks.request(key, commit).catch(commit)
+function withProgressLock(storageKey: string, commit: () => void) {
+  if (navigator.locks) void navigator.locks.request(storageKey, commit).catch(commit)
   else commit()
 }
 
@@ -83,6 +83,7 @@ export function useProgress() {
     try { return loadProgress() } catch { return blank }
   })
   const latest = useRef(progress)
+  const activeKey = useRef(key)
   const pending = useRef<Array<(current: Progress) => Progress>>([])
   const savedRaw = useRef<string | null | undefined>(undefined)
 
@@ -97,7 +98,7 @@ export function useProgress() {
       try {
         if (raw === undefined || next !== saved) {
           const serialized = JSON.stringify(next)
-          localStorage.setItem(key, serialized)
+          localStorage.setItem(activeKey.current, serialized)
           savedRaw.current = serialized
         }
         pending.current = []
@@ -108,20 +109,44 @@ export function useProgress() {
   }, [])
 
   function update(transform: (current: Progress) => Progress) {
-    withProgressLock(() => {
+    const storageKey = activeKey.current
+    withProgressLock(storageKey, () => {
+      if (storageKey !== activeKey.current) return
       let raw: string | null | undefined
-      try { raw = localStorage.getItem(key) } catch { /* Keep using in-memory progress. */ }
+      try { raw = localStorage.getItem(storageKey) } catch { /* Keep using in-memory progress. */ }
       flush(raw, transform)
     })
   }
 
+  const replaceProgress = useCallback((next: Progress, userId?: number) => {
+    const storageKey = userId === undefined ? key : key + ':' + userId
+    activeKey.current = storageKey
+    pending.current = []
+    latest.current = next
+    const raw = JSON.stringify(next)
+    savedRaw.current = raw
+    setProgress(next)
+    withProgressLock(storageKey, () => {
+      if (storageKey !== activeKey.current) return
+      try { localStorage.setItem(storageKey, raw) } catch { /* Storage unavailable. */ }
+    })
+  }, [])
+
+  const restoreGuestProgress = useCallback(() => {
+    let guest = blank
+    try { guest = loadProgress() } catch { /* Storage unavailable. */ }
+    replaceProgress(guest)
+  }, [replaceProgress])
+
   useEffect(() => {
     function sync(event?: StorageEvent) {
-      if (event && event.key !== key && event.key !== null) return
-      withProgressLock(() => {
+      const storageKey = activeKey.current
+      if (event && event.key !== storageKey && event.key !== null) return
+      withProgressLock(storageKey, () => {
+        if (storageKey !== activeKey.current) return
         try {
           if (event && event.storageArea !== localStorage) return
-          const raw = localStorage.getItem(key)
+          const raw = localStorage.getItem(storageKey)
           if (raw !== savedRaw.current) flush(raw)
         } catch { /* Storage unavailable. */ }
       })
@@ -132,6 +157,8 @@ export function useProgress() {
   }, [flush])
   return {
     progress,
+    replaceProgress,
+    restoreGuestProgress,
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>
       update((current) => grade(current, chapter, question, option)),
     retry: (id: number) => update((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
