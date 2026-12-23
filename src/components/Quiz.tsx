@@ -158,7 +158,7 @@ export function Quiz({ chapter, next, progress, covered, isSignedIn, restoring, 
         </div>}
         <div className="card-actions quiz-actions">
           <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}><ArrowLeft size={15} /> Previous</button>
-          <small>Press <kbd>1–4</kbd> to answer</small>
+          {chosen === undefined && <small>Press <kbd>1–4</kbd> to answer</small>}
           <button ref={nextButton} className="btn primary" disabled={chosen === undefined} onClick={() => setStep(step + 1)}>
             {step + 1 === chapter.quiz.length ? 'View results' : 'Next'} <ArrowRight size={16} />
           </button>
