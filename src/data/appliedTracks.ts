@@ -207,8 +207,8 @@ print("Question:", question)
       '    return [(key, text) for score, key, text in ranked if score > 0][:k]',
       '    # TODO: retain at most k passages that share evidence with the query\n    return [(key, text) for score, key, text in ranked]',
       `
-assert retrieve(question, 3) == [("[2]", chunks["[2]"]), ("[1]", chunks["[1]"])], "Rank matching passages by similarity and omit zero-score passages even with room for more."
-assert retrieve(question, 1) == [("[2]", chunks["[2]"])], "Apply k to keep only the highest-ranked matches."
+assert retrieve("Sunday lab visitors", 3) == [("[2]", chunks["[2]"]), ("[1]", chunks["[1]"])], "Rank matching passages by similarity and omit zero-score passages even with room for more."
+assert retrieve("Sunday lab visitors", 1) == [("[2]", chunks["[2]"])], "Apply k to keep only the highest-ranked matches."
 assert retrieve("quantum entanglement", 3) == [], "A no-match query should return no passages."
 `)],
     [
