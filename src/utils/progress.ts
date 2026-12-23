@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { curriculum } from '../data'
 import type { Chapter, QuizQuestion } from '../data'
 
@@ -37,7 +37,7 @@ export function readProgress(raw: string | null): Progress {
 
 export function grade(progress: Progress, chapter: Chapter, question: QuizQuestion, option: number): Progress {
   const attempt = progress.answers[chapter.id] ?? {}
-  if (attempt[question.id] !== undefined) return progress
+  if (chapter.quiz.find((q) => attempt[q.id] === undefined)?.id !== question.id) return progress
   const answers = { ...attempt, [question.id]: option }
   const correct = chapter.quiz.reduce((count, q) => count + Number(answers[q.id] === q.correctIndex), 0)
   const best = chapter.quiz.every((q) => answers[q.id] !== undefined)
@@ -58,15 +58,44 @@ export function useProgress() {
   const [progress, setProgress] = useState(() => {
     try { return readProgress(localStorage.getItem(key)) } catch { return blank }
   })
+  const latest = useRef(progress)
+
+  function update(transform: (current: Progress) => Progress) {
+    const commit = () => {
+      let next: Progress
+      try {
+        const current = readProgress(localStorage.getItem(key))
+        next = transform(current)
+        if (next !== current) localStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        next = transform(latest.current)
+      }
+      latest.current = next
+      setProgress(next)
+    }
+    if (navigator.locks) void navigator.locks.request(key, commit).catch(commit)
+    else commit()
+  }
+
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(progress)) } catch { /* Storage unavailable. */ }
-  }, [progress])
+    function sync(event?: StorageEvent) {
+      try {
+        if (event && (event.storageArea !== localStorage || (event.key !== key && event.key !== null))) return
+        const saved = readProgress(localStorage.getItem(key))
+        latest.current = saved
+        setProgress(saved)
+      } catch { /* Storage unavailable. */ }
+    }
+    window.addEventListener('storage', sync)
+    sync()
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   return {
     progress,
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>
-      setProgress((current) => grade(current, chapter, question, option)),
-    retry: (id: number) => setProgress((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
-    mark: (number: string) => setProgress((current) => {
+      update((current) => grade(current, chapter, question, option)),
+    retry: (id: number) => update((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
+    mark: (number: string) => update((current) => {
       const studied = { ...current.studied }
       if (studied[number]) delete studied[number]
       else studied[number] = true
