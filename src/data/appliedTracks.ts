@@ -143,13 +143,14 @@ for key, (date, value) in clean_sales(rows).items():
       '    # TODO: use fill for each missing amount before returning\n    return clean',
       `
 result = clean_sales([(" ALPHA ", "2026/02/01", "0"),
-                      ("alpha ", "2026/02/09", "100"),
+                      ("alpha ", "2026/02/09", "999"),
                       (" BETA", "2026/02/02", " "),
-                      ("GAMMA ", "2026/02/03", "14"),
-                      ("DELTA", "2026/02/04", "")])
-assert set(result) == {"alpha", "beta", "gamma", "delta"}, "Trim and normalize IDs, then deduplicate by the normalized ID."
-assert result["alpha"] == ("2026-02-01", 0.0) and result["gamma"] == ("2026-02-03", 14.0), "Normalize dates to ISO format, keep the first occurrence of duplicate IDs, and preserve a genuine zero."
-assert result["beta"] == ("2026-02-02", 7.0) and result["delta"] == ("2026-02-04", 7.0), "Fill every missing amount with the median of valid deduplicated amounts, including zero."
+                      ("GAMMA ", "2026/02/03", "2"),
+                      ("DELTA", "2026/02/04", ""),
+                      (" EPSILON ", "2026/02/05", "100")])
+assert set(result) == {"alpha", "beta", "gamma", "delta", "epsilon"}, "Trim and normalize IDs, then deduplicate by the normalized ID."
+assert result["alpha"] == ("2026-02-01", 0.0) and result["gamma"] == ("2026-02-03", 2.0) and result["epsilon"] == ("2026-02-05", 100.0), "Normalize dates to ISO format, keep the first occurrence of duplicate IDs, and preserve observed amounts, including zero."
+assert result["beta"] == ("2026-02-02", 2.0) and result["delta"] == ("2026-02-04", 2.0), "Fill every missing amount with the median of valid deduplicated amounts, including zero."
 assert clean_sales([]) == {}, "An empty feed should produce no records."
 `)],
     [
