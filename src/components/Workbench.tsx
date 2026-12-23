@@ -16,13 +16,27 @@ type TerminalTab = typeof terminalTabs[number]
 type RunAction = 'run' | 'check'
 interface FileRun { action: RunAction; code: string; result?: PythonResult }
 const initialTarget = { chapter: curriculum[0], filename: guide }
+const draftsKey = 'aipython-study-drafts-v1'
+
+function readDrafts(): Record<string, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(draftsKey) ?? '{}')
+    return Object.fromEntries(curriculum.flatMap((chapter) => chapter.files.flatMap((file) => {
+      const key = tabKey({ chapter, filename: file.filename })
+      const draft = saved?.[key]
+      return typeof draft === 'string' && draft !== file.code ? [[key, draft]] : []
+    })))
+  } catch {
+    return {}
+  }
+}
 
 export function Workbench({ visible, mobile, covered, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
   visible: boolean; mobile: boolean; covered: boolean; active: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
   quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; open(target: Target | undefined): void
 }) {
   const [tabs, setTabs] = useState<Target[]>(() => visible ? [] : [initialTarget])
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [drafts, setDrafts] = useState(readDrafts)
   const [terminal, setTerminal] = useState<TerminalTab>('OUTPUT')
   const [terminalExpanded, setTerminalExpanded] = useState<boolean>()
   const [runs, setRuns] = useState<Record<string, FileRun>>({})
@@ -35,6 +49,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
   const fileRun = selected ? runs[selected] : undefined
   const lastRun = fileRun?.action === 'check' && fileRun.code !== code ? undefined : fileRun
   const result = lastRun?.result
+  const entries = result?.entries ?? []
   const busy = status !== 'Ready'
   const expanded = terminalExpanded ?? !mobile
 
@@ -45,15 +60,35 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
   useEffect(() => () => runner.dispose(), [runner])
   useLayoutEffect(() => {
     if (visible) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [visible, selected])
+  }, [visible, selected, tabs])
   useEffect(() => {
-    if (visible) activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [visible, selected])
+    try { localStorage.setItem(draftsKey, JSON.stringify(drafts)) } catch { /* Storage unavailable. */ }
+  }, [drafts])
   useEffect(() => {
     if (!visible || !active) return
     if (active.section) document.getElementById('section-' + active.section)?.scrollIntoView({ block: 'start' })
     else if (editorBody.current) editorBody.current.scrollTop = 0
   }, [visible, active])
+
+  function changeCode(value: string) {
+    if (!selected || !file) return
+    setDrafts((current) => {
+      if (value !== file.code) return { ...current, [selected]: value }
+      if (!(selected in current)) return current
+      const next = { ...current }
+      delete next[selected]
+      return next
+    })
+  }
+
+  function clearOutput() {
+    if (!selected) return
+    setRuns((current) => {
+      const next = { ...current }
+      delete next[selected]
+      return next
+    })
+  }
 
   function close(index: number) {
     const next = tabs.filter((_, i) => i !== index)
@@ -70,15 +105,19 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
     if (action === 'check' && !checkCode) return
     setTerminal('OUTPUT')
     setTerminalExpanded(true)
-    setRuns((current) => ({ ...current, [selected]: { action, code } }))
+    const pendingRun = { action, code }
+    setRuns((current) => ({ ...current, [selected]: pendingRun }))
     let result: PythonResult
     try {
       const source = action === 'check' ? code + '\n\n' + checkCode : code
       result = await runner.run(source, setStatus)
     } catch (error) {
-      result = { output: [], errors: [error instanceof Error ? error.message : String(error)], failed: true, elapsed: 0 }
+      const message = error instanceof Error ? error.message : String(error)
+      result = { output: [], errors: [message], entries: [{ stream: 'stderr', text: message }], failed: true, elapsed: 0 }
     }
-    setRuns((current) => ({ ...current, [selected]: { action, code, result } }))
+    setRuns((current) => current[selected] === pendingRun
+      ? { ...current, [selected]: { ...pendingRun, result } }
+      : current)
   }, [file, selected, busy, code, runner, setStatus])
 
   useEffect(() => {
@@ -105,6 +144,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
             onClick={() => open({ ...target, section: undefined })}>
             {target.filename === guide ? <FileText size={15} className="readme-icon" /> : <Code2 size={15} className="python-icon" />}
             <span>{target.filename}<small>{target.chapter.folderName.slice(0, 2)}</small></span>
+            {tabKey(target) in drafts && <span className="tab-dirty" role="img" aria-label="Modified" />}
           </button>
           <button className="icon-button tab-close" onClick={() => close(index)} aria-label={'Close ' + target.filename + ' from chapter ' + target.chapter.id}><X size={14} /></button>
         </div>)}
@@ -117,8 +157,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
       </nav>}
       <div className="editor-body" ref={editorBody}>
         {active && file && selected ? <PythonEditor key={selected} file={file} code={code}
-          change={(value) => setDrafts((current) => ({ ...current, [selected]: value }))}
-          reset={() => setDrafts((current) => ({ ...current, [selected]: file.code }))}
+          change={changeCode} reset={() => changeCode(file.code)}
           run={() => void run()} check={file.exercise?.checkCode ? () => void run('check') : undefined} busy={busy} />
           : active ? <StudyGuide target={active} progress={progress} mark={mark} toggleBookmark={toggleBookmark} open={open} quiz={quiz} />
             : <div className="empty-editor"><Code2 size={40} /><h1>No file open</h1><p>Open a study guide or a Python file from the Explorer.</p></div>}
@@ -129,6 +168,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
             onClick={() => { setTerminal(tab); setTerminalExpanded(true) }}>
             {tab}{tab === 'PROBLEMS' && !!result?.errors.length && <span>{result.errors.length}</span>}
           </button>)}
+          {terminal === 'OUTPUT' && expanded && fileRun && <button className="terminal-clear" onClick={clearOutput}>Clear</button>}
           <button className="icon-button terminal-toggle" type="button" aria-expanded={expanded} aria-controls="terminal-content"
             aria-label={expanded ? 'Collapse terminal' : 'Expand terminal'} onClick={() => setTerminalExpanded(!expanded)}>
             {expanded ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
@@ -143,8 +183,9 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
                   <strong>{result.failed ? 'Check failed' : 'Check passed'}</strong>
                   {result.failed && <p>{result.errors.at(-1)?.trim().split('\n').at(-1)}</p>}
                 </div>}
-                {result?.output.length ? <pre>{result.output.join('\n')}</pre> : result && !result.errors.length && lastRun.action === 'run' ? <p className="muted">(No output)</p> : null}
-                {result?.errors.length && (lastRun.action === 'run' || !result.failed) ? <pre className="bad">{result.errors.join('\n')}</pre> : null}
+                {entries.length ? <pre>{entries.map((entry, index) =>
+                  <span key={index} className={entry.stream === 'stderr' ? 'bad' : undefined}>{entry.text}</span>
+                )}</pre> : result && !result.failed && lastRun.action === 'run' ? <p className="muted">(No output)</p> : null}
               </>}
           </>}
           {terminal === 'PROBLEMS' && (result?.errors.length ? <pre className="bad">{result.errors.join('\n')}</pre> : <p className="terminal-empty">No problems reported.</p>)}

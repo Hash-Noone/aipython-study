@@ -18,7 +18,7 @@ export function PythonEditor({ file, code, change, run, check, reset, busy }: {
     <div className="editor-toolbar">
       <div><h1 title={file.title}>{file.title}</h1><p>{file.description}</p></div>
       <div className="editor-actions">
-        <button className="btn" onClick={reset} title="Reset code"><RotateCcw size={15} /> Reset</button>
+        <button className="btn" onClick={reset} disabled={code === file.code} title="Reset to original example"><RotateCcw size={15} /> Reset</button>
         <button className="btn primary" onClick={run} disabled={busy} title="Run Python (Ctrl+Enter)"><Play size={15} /> Run Python</button>
         {check && <button className="btn" onClick={check} disabled={busy}><Check size={15} /> Check Solution</button>}
       </div>
@@ -45,6 +45,7 @@ export function PythonEditor({ file, code, change, run, check, reset, busy }: {
         <pre ref={highlight} aria-hidden="true"><CodeText code={code + '\n'} /></pre>
         <textarea value={code} onChange={(event) => { tabMovesFocus.current = false; change(event.target.value) }}
           aria-label={'Python code: ' + file.filename} aria-describedby={keyboardHint} onBlur={() => { tabMovesFocus.current = false }}
+          id={'python-editor-' + file.filename.replace(/[^a-zA-Z0-9_-]/g, '-')} name="python-code"
           autoCapitalize="none" spellCheck={false} autoComplete="off" autoCorrect="off" wrap="off"
           onScroll={(event) => {
             const { scrollTop, scrollLeft } = event.currentTarget

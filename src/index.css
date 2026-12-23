@@ -133,10 +133,11 @@ h3 { font-weight: 620; color: #ececec; font-size: 15px; }
 .editor-tab.current { border-top-color: var(--accent); background: var(--editor); color: #fff; }
 .tab-select { display: flex; align-items: center; gap: 6px; align-self: stretch; padding: 0 7px 0 11px; text-align: left; font: 12px var(--mono); }
 .tab-select small { margin-left: 6px; color: var(--muted); }
+.tab-dirty { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .icon-button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 4px; }
 .icon-button:hover { background: #414141; }
 .tab-close { margin-right: 4px; }
-.breadcrumbs { display: flex; gap: 6px; align-items: center; color: #bbb; padding: 0 12px; font: 11px var(--mono); border-bottom: 1px solid #303030; white-space: nowrap; overflow: hidden; }
+.breadcrumbs { display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; color: #bbb; padding: 0 12px; font: 11px var(--mono); border-bottom: 1px solid #303030; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .breadcrumbs svg { flex: none; }
 .breadcrumbs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .breadcrumbs span:not(.breadcrumb-file) { flex-shrink: 3; }
@@ -182,7 +183,10 @@ h3 { font-weight: 620; color: #ececec; font-size: 15px; }
 .terminal-bar button { border-bottom: 1px solid transparent; font: 10px var(--mono); color: #bdbdbd; }
 .terminal-bar button[aria-pressed=true] { color: #fff; border-bottom-color: var(--accent); }
 .terminal-bar button span { margin-left: 4px; color: #ffaba6; }
+.terminal-bar .terminal-clear { align-self: center; margin-left: auto; padding: 2px 5px; border-radius: 3px; }
+.terminal-clear:hover { background: #414141; }
 .terminal-toggle { margin-left: auto; align-self: center; flex: none; }
+.terminal-clear + .terminal-toggle { margin-left: 0; }
 .terminal-body { flex: 1; min-height: 0; overflow: auto; padding: 7px 13px 10px; font: 12px/1.55 var(--mono); }
 .terminal-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .terminal-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
