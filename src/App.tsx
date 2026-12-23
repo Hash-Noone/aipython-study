@@ -39,7 +39,10 @@ export default function App() {
     }
   }, [])
 
-  useEffect(() => rememberLocation(location), [location])
+  useEffect(() => {
+    if (!window.location.hash) history.replaceState(history.state, '', locationHash(location))
+    rememberLocation(location)
+  }, [location])
 
   function navigate(nextLocation: Location) {
     const hash = locationHash(nextLocation)
