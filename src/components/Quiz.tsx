@@ -54,8 +54,8 @@ function QuizCode({ code }: { code?: string }) {
   return code ? <pre className="quiz-code"><code><CodeText code={code} /></code></pre> : null
 }
 
-export function Quiz({ chapter, next, progress, covered, answer, retry, openStudy, onNext }: {
-  chapter: Chapter; next?: Chapter; progress: Progress; covered: boolean
+export function Quiz({ chapter, next, progress, covered, isSignedIn, restoring, onOpenAuth, answer, retry, openStudy, onNext }: {
+  chapter: Chapter; next?: Chapter; progress: Progress; covered: boolean; isSignedIn: boolean; restoring: boolean; onOpenAuth(): void
   answer(question: QuizQuestion, option: number): void; retry(): void; openStudy(): void; onNext(chapter: Chapter): void
 }) {
   const attempt = progress.answers[chapter.id] ?? {}
@@ -119,6 +119,10 @@ export function Quiz({ chapter, next, progress, covered, answer, retry, openStud
         <div className="eyebrow"><Check size={15} /> CHAPTER COMPLETE</div>
         <h2 ref={heading} tabIndex={-1}>{score} of {chapter.quiz.length} correct · {Math.round(100 * score / chapter.quiz.length)}%</h2>
         <p>{mistakes.length === 0 ? 'No mistakes to review.' : 'Review each missed answer before trying again or moving on.'}</p>
+        {!isSignedIn && !restoring && <aside className="quiz-sign-in">
+          <div><h3>Keep your quiz progress</h3><p>Sign in to save your results across devices and choose a username for the leaderboard.</p></div>
+          <button className="btn primary" onClick={onOpenAuth}>Sign in to keep progress</button>
+        </aside>}
         {mistakes.length > 0 && <button className="btn" onClick={() => setReview(!review)} aria-expanded={review}>{review ? 'Hide mistakes' : 'Review mistakes'}</button>}
         {review && mistakes.map((q) => <article className="mistake" key={q.id}>
           <span className="badge">{reference(chapter, q.sectionRef, q.page)}</span>
