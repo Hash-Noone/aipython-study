@@ -1,4 +1,4 @@
-import { createHmac, createPublicKey, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -61,15 +61,6 @@ await pool.query(`
     created_at TIMESTAMPTZ DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS email_otps_lookup_idx ON email_otps (email, purpose, id DESC);
-  CREATE TABLE IF NOT EXISTS oauth_accounts (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL,
-    provider_user_id TEXT NOT NULL,
-    email TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE (provider, provider_user_id)
-  );
 `)
 
 const app = express()
@@ -188,7 +179,7 @@ app.post('/api/auth/register', limitAuth, async (req, res) => {
     return res.status(400).json({ error: 'Enter a valid email and a name of up to 100 characters.' })
   }
   const { username } = req.body
-  if (username !== undefined && !validUsername(username)) return res.status(400).json(usernameError)
+  if (!validUsername(username)) return res.status(400).json(usernameError)
   const { rows: [created] } = await pool.query(`
     INSERT INTO users (email, name, password_hash, username) VALUES ($1, $2, $3, $4)
     ON CONFLICT (email) DO NOTHING RETURNING id, auth_version
@@ -373,156 +364,25 @@ app.post('/api/auth/otp/verify', limitAuth, verificationSession, async (req, res
       await db.query('UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1', [otp.id])
       return null
     }
+    if (username === undefined && purpose === 'login') {
+      const { rowCount } = await db.query('SELECT 1 FROM users WHERE email = $1', [email])
+      if (!rowCount) return { usernameRequired: true }
+    }
     const account = await verifiedUser(db, email, name, username, purpose === 'verify')
     await db.query('UPDATE email_otps SET consumed_at = NOW() WHERE id = $1', [otp.id])
     const user = await recordLoginStreak(account.id, new Date(), account.auth_version, db)
     return { token: tokenFor(user, account.auth_version), user }
   })
   if (result?.mismatch) return res.status(403).json(verificationError)
+  if (result?.usernameRequired) return res.status(400).json({
+    error: 'Choose a unique username (3–24 letters, numbers, _ or -) to create your account.',
+    code: 'USERNAME_REQUIRED',
+  })
   if (!result) return res.status(400).json({ error: 'That code is invalid or expired. Check it or request a new code.' })
   res.json({ ...result, state: await getState(result.user.id) })
 })
 
-const oauth = {
-  google: {
-    variables: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
-    authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
-    token: 'https://oauth2.googleapis.com/token',
-  },
-  apple: {
-    variables: ['APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'],
-    authorize: 'https://appleid.apple.com/auth/authorize',
-    token: 'https://appleid.apple.com/auth/token',
-  },
-}
-const configured = (provider) => oauth[provider].variables.every((key) => Boolean(process.env[key]))
-const frontend = process.env.FRONTEND_URL || 'https://aipython-study.onrender.com'
-
-app.get('/api/auth/providers', (_req, res) => res.json({
-  google: configured('google'), apple: configured('apple'), emailOtp: Boolean(process.env.RESEND_API_KEY),
-}))
-
-function oauthUnavailable(provider, res) {
-  return res.status(503).json({ error: `Set ${oauth[provider].variables.join(', ')} on the API server.` })
-}
-
-function oauthJson(url, options) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(10000) }).then((response) => {
-    if (!response.ok) throw new Error('OAuth provider request failed')
-    return response.json()
-  })
-}
-
-async function oidcClaims(token, clientId, nonce, issuer, jwks) {
-  const header = jwt.decode(token, { complete: true })?.header
-  if (header?.alg !== 'RS256' || typeof header.kid !== 'string') throw new Error('Invalid OIDC token header')
-  const { keys } = await oauthJson(jwks)
-  const jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && key.use === 'sig')
-  if (!jwk) throw new Error('OIDC signing key not found')
-  const claims = jwt.verify(token, createPublicKey({ key: jwk, format: 'jwk' }), {
-    algorithms: ['RS256'], issuer, audience: clientId,
-  })
-  if (typeof claims.exp !== 'number' || claims.nonce !== nonce) throw new Error('Invalid OIDC token claims')
-  return claims
-}
-
-async function googleIdentity(tokens, clientId, nonce) {
-  if (typeof tokens.access_token !== 'string') throw new Error('Missing Google access token')
-  const [claims, profile] = await Promise.all([
-    oidcClaims(tokens.id_token, clientId, nonce, ['https://accounts.google.com', 'accounts.google.com'],
-      'https://www.googleapis.com/oauth2/v3/certs'),
-    oauthJson('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tokens.access_token } }),
-  ])
-  if (!claims.sub || claims.sub !== profile.sub || normalizeEmail(claims.email) !== normalizeEmail(profile.email)) {
-    throw new Error('Google token identity mismatch')
-  }
-  // Google doesn't assert ongoing ownership of third-party addresses without a Workspace domain.
-  if (!normalizeEmail(claims.email)?.endsWith('@gmail.com') && (typeof claims.hd !== 'string' || !claims.hd)) {
-    throw new Error('Google email must be verified by code')
-  }
-  return profile
-}
-
-async function oauthUser(provider, identity) {
-  const { sub } = identity
-  if (typeof sub !== 'string' || !sub || sub.includes('\0') || sub.length > 255) throw new Error('Invalid OAuth subject')
-  const email = normalizeEmail(identity.email)
-  const verified = identity.email_verified === true || (provider === 'apple' && identity.email_verified === 'true')
-  if (!verified || !email) throw new Error('OAuth email not verified')
-  return transaction(async (db) => {
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 215))', [JSON.stringify([provider, sub])])
-    let { rows: [account] } = await db.query(`
-      SELECT u.id, u.auth_version FROM users u JOIN oauth_accounts a ON a.user_id = u.id
-      WHERE a.provider = $1 AND a.provider_user_id = $2 FOR UPDATE OF u
-    `, [provider, sub])
-    if (!account) {
-      await lockEmail(db, email)
-      account = await verifiedUser(db, email, normalizeName(identity.name) ?? '', null)
-      await db.query('INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email) VALUES ($1, $2, $3, $4)',
-        [account.id, provider, sub, email])
-    }
-    const user = await recordLoginStreak(account.id, new Date(), account.auth_version, db)
-    return tokenFor(user, account.auth_version)
-  })
-}
-
-for (const provider of Object.keys(oauth)) {
-  const isApple = provider === 'apple'
-  const prefix = '/api/auth/oauth/' + provider
-  const path = prefix + '/callback'
-  const cookieName = 'oauth_' + provider
-  const clientId = () => process.env[isApple ? 'APPLE_CLIENT_ID' : 'GOOGLE_CLIENT_ID']
-  const redirectUri = (req) => (process.env.API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '') + path
-  const cookieOptions = (req) => ({ httpOnly: true, secure: isApple || req.secure || NODE_ENV === 'production',
-    sameSite: isApple ? 'none' : 'lax', path })
-
-  app.get(prefix, limitAuth, (req, res) => {
-    if (!configured(provider)) return oauthUnavailable(provider, res)
-    const browser = randomBytes(32).toString('hex')
-    const nonce = randomBytes(32).toString('hex')
-    const state = jwt.sign({ nonce }, secret, { algorithm: 'HS256', issuer: 'aipython-oauth', audience: provider,
-      subject: browser, expiresIn: '10m' })
-    const params = new URLSearchParams({
-      client_id: clientId(), redirect_uri: redirectUri(req), response_type: 'code',
-      scope: isApple ? 'email' : 'openid email profile', state, nonce,
-    })
-    if (isApple) params.set('response_mode', 'form_post')
-    res.cookie(cookieName, browser, { ...cookieOptions(req), maxAge: 600000 })
-    res.redirect(oauth[provider].authorize + '?' + params)
-  })
-
-  async function callback(req, res) {
-    if (!configured(provider)) return oauthUnavailable(provider, res)
-    res.clearCookie(cookieName, cookieOptions(req))
-    try {
-      const { state, code } = (isApple ? req.body : req.query) ?? {}
-      const browser = new RegExp('(?:^|;\\s*)' + cookieName + '=([0-9a-f]{64})(?:;|$)').exec(req.get('Cookie') ?? '')?.[1]
-      if (typeof state !== 'string' || typeof code !== 'string' || !code || !browser) throw new Error('Invalid OAuth callback')
-      const { nonce } = jwt.verify(state, secret, {
-        algorithms: ['HS256'], issuer: 'aipython-oauth', audience: provider, subject: browser,
-      })
-      const id = clientId()
-      const clientSecret = isApple ? jwt.sign({}, process.env.APPLE_PRIVATE_KEY.replace(/\\n/g, '\n'), {
-        algorithm: 'ES256', keyid: process.env.APPLE_KEY_ID, issuer: process.env.APPLE_TEAM_ID,
-        audience: 'https://appleid.apple.com', subject: id, expiresIn: '5m',
-      }) : process.env.GOOGLE_CLIENT_SECRET
-      const tokens = await oauthJson(oauth[provider].token, {
-        method: 'POST',
-        body: new URLSearchParams({ client_id: id, client_secret: clientSecret, code, grant_type: 'authorization_code',
-          redirect_uri: redirectUri(req) }),
-      })
-      const identity = isApple
-        ? await oidcClaims(tokens.id_token, id, nonce, 'https://appleid.apple.com', 'https://appleid.apple.com/auth/keys')
-        : await googleIdentity(tokens, id, nonce)
-      const token = await oauthUser(provider, identity)
-      res.redirect(303, new URL('#auth-token=' + token, frontend).href)
-    } catch {
-      res.redirect(303, new URL('#auth-error=' + provider, frontend).href)
-    }
-  }
-  if (isApple) app.post(path, limitAuth, express.urlencoded({ extended: false, limit: '16kb' }), callback)
-  else app.get(path, limitAuth, callback)
-}
+app.get('/api/auth/providers', (_req, res) => res.json({ emailOtp: Boolean(process.env.RESEND_API_KEY) }))
 
 app.get('/api/state', authenticate, async (req, res) => {
   res.json({ state: await getState(req.userId) })
