@@ -250,6 +250,17 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 .section-card { padding: 13px 15px; margin-bottom: 10px; border: 1px solid var(--border); background: var(--card); border-radius: 7px; }
 .section-card h2 { margin: 8px 0 4px; font-size: 17px; }
 .section-card ul { padding-left: 20px; list-style: disc; color: var(--text); margin: 6px 0 9px; }
+.guide-resources h2 { margin: 0 0 8px; }
+.guide-resources .resource-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.resource-link { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 4px; color: var(--accent); }
+.resource-link:hover { background: var(--hover); }
+.resource-link:hover .resource-title { text-decoration: underline; }
+.resource-link svg { flex: none; }
+.resource-details { display: grid; gap: 4px; min-width: 0; }
+.resource-title { font-weight: 600; overflow-wrap: anywhere; }
+.resource-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.resource-meta .badge { gap: 4px; }
+.resource-meta, .resource-note { color: var(--muted); font-size: 12px; }
 .section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .section-check { display: flex; align-items: center; gap: 6px; width: fit-content; font-size: 12px; cursor: pointer; }
 .section-bookmark[aria-pressed="true"] { color: var(--accent); }

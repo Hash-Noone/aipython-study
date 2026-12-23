@@ -26,6 +26,14 @@ export interface QuizQuestion {
   explanation: string
 }
 
+export interface Resource {
+  title: string
+  url: string
+  kind: 'video' | 'docs' | 'article'
+  source: string
+  note?: string
+}
+
 export interface Chapter {
   id: number
   track?: 'pdf' | 'applied'
@@ -38,4 +46,5 @@ export interface Chapter {
   sections: Section[]
   files: CodeFile[]
   quiz: QuizQuestion[]
+  resources: Resource[]
 }

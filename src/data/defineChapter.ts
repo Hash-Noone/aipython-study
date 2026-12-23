@@ -1,3 +1,4 @@
+import { resourcesBySlug } from './resources'
 import type { Chapter, CodeFile, QuizQuestion, Section } from './types'
 
 export function section(number: string, title: string, page: number, summary: string, ...keyPoints: string[]): Section {
@@ -30,5 +31,5 @@ export function chapter(
       options, correctIndex, explanation, ...(codeSnippet === undefined ? {} : { codeSnippet }),
     }
   })
-  return { id, slug, track: 'pdf', folderName: `${String(id).padStart(2, '0')}_${slug.replaceAll('-', '_')}`, title, pageStart, pageEnd, summary, sections, files, quiz }
+  return { id, slug, track: 'pdf', folderName: `${String(id).padStart(2, '0')}_${slug.replaceAll('-', '_')}`, title, pageStart, pageEnd, summary, sections, files, quiz, resources: resourcesBySlug[slug] ?? [] }
 }
