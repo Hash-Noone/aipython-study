@@ -1,7 +1,8 @@
-export type PythonStatus = 'Ready' | 'Loading Pyodide…' | 'Running…'
+export type PythonStatus = 'Ready' | 'Loading Pyodide…' | 'Loading packages…' | 'Running…'
 export interface PythonResult {
   output: string[]
   errors: string[]
+  failed: boolean
   elapsed: number
 }
 
@@ -26,7 +27,7 @@ export function createPythonRunner() {
       worker ??= new Worker(new URL('./pyodide.worker.ts', import.meta.url))
       const current = worker
       busy = true
-      change(loaded ? 'Running…' : 'Loading Pyodide…')
+      change(loaded ? 'Loading packages…' : 'Loading Pyodide…')
       return new Promise((resolve, reject) => {
         let timeout: ReturnType<typeof setTimeout>
         function clean() {
@@ -42,16 +43,20 @@ export function createPythonRunner() {
           dispose()
           reject(new Error(message))
         }
-        function waitForResult() {
+        function waitForPackages() {
           clearTimeout(timeout)
-          timeout = setTimeout(() => fail('Python stopped after 8 seconds. Check for an infinite loop and try again.'), 8000)
+          timeout = setTimeout(() => fail('Python packages did not load. Check the network connection and try again.'), 60000)
         }
         function receive(event: MessageEvent) {
           const { kind, result, error } = event.data
           if (kind === 'ready') {
             loaded = true
+            change('Loading packages…')
+            waitForPackages()
+          } else if (kind === 'running') {
             change('Running…')
-            waitForResult()
+            clearTimeout(timeout)
+            timeout = setTimeout(() => fail('Python stopped after 8 seconds. Check for an infinite loop and try again.'), 8000)
           } else if (kind === 'result') {
             clean()
             resolve(result)
@@ -65,7 +70,7 @@ export function createPythonRunner() {
         cancel = () => fail('Python execution was canceled.')
         current.addEventListener('message', receive)
         current.addEventListener('error', failed)
-        if (loaded) waitForResult()
+        if (loaded) waitForPackages()
         else timeout = setTimeout(() => fail('Pyodide did not load. Check the network connection and try again.'), 45000)
         current.postMessage(code)
       })

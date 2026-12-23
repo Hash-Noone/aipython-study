@@ -11,7 +11,7 @@ export interface CodeFile {
   title: string
   description: string
   code: string
-  exercise?: { prompt: string; starterCode: string; hint: string; solution: string }
+  exercise?: { prompt: string; starterCode: string; hint: string; solution: string; checkCode?: string }
 }
 
 export interface QuizQuestion {

@@ -13,6 +13,8 @@ import { PythonEditor } from './PythonEditor'
 
 const terminalTabs = ['OUTPUT', 'PROBLEMS', 'PDF CHECKLIST'] as const
 type TerminalTab = typeof terminalTabs[number]
+type RunAction = 'run' | 'check'
+interface FileRun { action: RunAction; code: string; result?: PythonResult }
 const initialTarget = { chapter: curriculum[0], filename: guide }
 
 export function Workbench({ visible, mobile, covered, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
@@ -23,14 +25,16 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [terminal, setTerminal] = useState<TerminalTab>('OUTPUT')
   const [terminalExpanded, setTerminalExpanded] = useState<boolean>()
-  const [result, setResult] = useState<PythonResult>()
-  const [ranFile, setRanFile] = useState('')
+  const [runs, setRuns] = useState<Record<string, FileRun>>({})
   const [runner] = useState(createPythonRunner)
   const editorBody = useRef<HTMLDivElement>(null)
   const activeTab = useRef<HTMLDivElement>(null)
   const selected = active && tabKey(active)
   const file = active?.chapter.files.find(({ filename }) => filename === active.filename)
   const code = selected && file ? drafts[selected] ?? file.code : ''
+  const fileRun = selected ? runs[selected] : undefined
+  const lastRun = fileRun?.action === 'check' && fileRun.code !== code ? undefined : fileRun
+  const result = lastRun?.result
   const busy = status !== 'Ready'
   const expanded = terminalExpanded ?? !mobile
 
@@ -41,6 +45,9 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
   useEffect(() => () => runner.dispose(), [runner])
   useLayoutEffect(() => {
     if (visible) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [visible, selected])
+  useEffect(() => {
+    if (visible) activeTab.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [visible, selected])
   useEffect(() => {
     if (!visible || !active) return
@@ -57,18 +64,22 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
     }
   }
 
-  const run = useCallback(async () => {
-    if (!file || busy) return
+  const run = useCallback(async (action: RunAction = 'run') => {
+    if (!file || !selected || busy) return
+    const checkCode = file.exercise?.checkCode
+    if (action === 'check' && !checkCode) return
     setTerminal('OUTPUT')
     setTerminalExpanded(true)
-    setRanFile(file.filename)
-    setResult(undefined)
+    setRuns((current) => ({ ...current, [selected]: { action, code } }))
+    let result: PythonResult
     try {
-      setResult(await runner.run(code, setStatus))
+      const source = action === 'check' ? code + '\n\n' + checkCode : code
+      result = await runner.run(source, setStatus)
     } catch (error) {
-      setResult({ output: [], errors: [error instanceof Error ? error.message : String(error)], elapsed: 0 })
+      result = { output: [], errors: [error instanceof Error ? error.message : String(error)], failed: true, elapsed: 0 }
     }
-  }, [file, busy, code, runner, setStatus])
+    setRuns((current) => ({ ...current, [selected]: { action, code, result } }))
+  }, [file, selected, busy, code, runner, setStatus])
 
   useEffect(() => {
     if (!visible || covered) return
@@ -108,7 +119,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
         {active && file && selected ? <PythonEditor key={selected} file={file} code={code}
           change={(value) => setDrafts((current) => ({ ...current, [selected]: value }))}
           reset={() => setDrafts((current) => ({ ...current, [selected]: file.code }))}
-          run={() => void run()} busy={busy} />
+          run={() => void run()} check={file.exercise?.checkCode ? () => void run('check') : undefined} busy={busy} />
           : active ? <StudyGuide target={active} progress={progress} mark={mark} toggleBookmark={toggleBookmark} open={open} quiz={quiz} />
             : <div className="empty-editor"><Code2 size={40} /><h1>No file open</h1><p>Open a study guide or a Python file from the Explorer.</p></div>}
       </div>
@@ -126,10 +137,14 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
         <div id="terminal-content" className="terminal-body" role="region" aria-label="Terminal content" tabIndex={0}
           hidden={!expanded} aria-live={terminal === 'PDF CHECKLIST' ? 'off' : 'polite'}>
           {terminal === 'OUTPUT' && <>
-            {!ranFile ? <p className="terminal-empty"><Terminal size={15} /> Run a Python file to see output here. <kbd>Ctrl+Enter</kbd></p>
-              : <><p className="terminal-command">$ python {ranFile}{busy ? ' · ' + status : result ? ' · ' + result.elapsed.toFixed(1) + ' ms' : ''}</p>
-                {result?.output.length ? <pre>{result.output.join('\n')}</pre> : !busy && !result?.errors.length ? <p className="muted">(No output)</p> : null}
-                {result?.errors.length ? <pre className="bad">{result.errors.join('\n')}</pre> : null}
+            {!lastRun ? <p className="terminal-empty"><Terminal size={15} /> Run a Python file to see output here. <kbd>Ctrl+Enter</kbd></p>
+              : <><p className="terminal-command">{lastRun.action === 'check' ? 'Check ' : '$ python '}{file?.filename} · {result ? result.elapsed.toFixed(1) + ' ms' : status}</p>
+                {lastRun.action === 'check' && result && <div className={'feedback ' + (result.failed ? 'error' : 'success')}>
+                  <strong>{result.failed ? 'Check failed' : 'Check passed'}</strong>
+                  {result.failed && <p>{result.errors.at(-1)?.trim().split('\n').at(-1)}</p>}
+                </div>}
+                {result?.output.length ? <pre>{result.output.join('\n')}</pre> : result && !result.errors.length && lastRun.action === 'run' ? <p className="muted">(No output)</p> : null}
+                {result?.errors.length && (lastRun.action === 'run' || !result.failed) ? <pre className="bad">{result.errors.join('\n')}</pre> : null}
               </>}
           </>}
           {terminal === 'PROBLEMS' && (result?.errors.length ? <pre className="bad">{result.errors.join('\n')}</pre> : <p className="terminal-empty">No problems reported.</p>)}

@@ -5,15 +5,12 @@ const s = (number: string, title: string, summary: string, ...points: string[]) 
 const track = (...input: Parameters<typeof chapter>) => ({ ...chapter(...input), track: 'applied' as const })
 
 function exercise(filename: string, title: string, description: string, prompt: string, hint: string,
-  example: string, solution: string, blank: string): CodeFile {
-  const code = example.trim() + '\n'
+  example: string, target: string, blank: string, checkCode: string): CodeFile {
+  const solution = example.trim() + '\n'
+  const starterCode = solution.replace(target, blank)
   return {
-    filename, title, description, code,
-    exercise: {
-      prompt, hint,
-      starterCode: code.replace(solution, blank),
-      solution: code,
-    },
+    filename, title, description, code: starterCode,
+    exercise: { prompt, hint, starterCode, solution, checkCode: checkCode.trim() },
   }
 }
 
@@ -41,7 +38,17 @@ print(centered)
 print("Column sums:", [sum(column) for column in zip(*centered)])
 `,
       '    means = [sum(column) / len(column) for column in zip(*matrix)]\n    return [[value - mean for value, mean in zip(row, means)] for row in matrix]',
-      '    # TODO: subtract the per-column means\n    return matrix')],
+      '    # TODO: subtract the per-column means\n    return matrix',
+      `
+values = [[2.5, -7.0, 6.0], [7.0, 2.0, -3.0], [0.0, -4.0, 1.0], [-4.5, 1.0, 4.0]]
+original = [row[:] for row in values]
+actual = center_columns(values)
+assert len(actual) == len(original) and all(len(row) == len(original[0]) for row in actual), "Keep the original matrix shape."
+for before, after in zip(zip(*original), zip(*actual)):
+    mean = sum(before) / len(before)
+    assert abs(sum(after)) < 1e-9, "The centered values in each column must sum to zero."
+    assert all(abs(out - (value - mean)) < 1e-9 for value, out in zip(before, after)), "Subtract the same column mean from every value in that column."
+`)],
     [
       ['19.1', 'concept', 'What shape describes two rows and three columns?', ['(3, 2)', '(2, 3)', '(6,)', '(2, 2)'], 1, 'By convention the first dimension represents rows and the second columns.'],
       ['19.2', 'mcq', 'Which vector broadcasts across the columns of a (2, 3) array?', ['Shape (2,)', 'Shape (4,)', 'Shape (3,)', 'Shape (6,)'], 2, 'The trailing dimension is 3, which matches a length-three vector.'],
@@ -58,27 +65,37 @@ print("Column sums:", [sum(column) for column in zip(*centered)])
       s('20.4', 'Build pivot summaries', 'A pivot table puts one categorical variable on each axis and aggregates a measure in its cells.', 'Specify aggfunc when multiple rows share a pair of keys.', 'Decide whether an empty group should be missing or zero.'),
     ],
     [exercise('tabular_summary.py', 'Revenue by region and category', 'Use an order/customer join, then aggregate order amounts into two-key pivot cells.',
-      'Update pivot so that it skips refunded orders. The final sales summary should have no contribution from order 3.',
-      'Check the refunded Boolean before looking up the customer and adding to totals.',
+      'Update pivot so that it skips refunded orders and negative amounts. Neither should contribute to the sales summary.',
+      'Check the refunded Boolean and the sign of the amount before looking up the customer and adding to totals.',
       `
 from collections import Counter
 
 customers = {"a": "West", "b": "East"}
 orders = [("a", "Books", 12, False), ("b", "Tools", 6, False),
-          ("a", "Books", 8, True), ("a", "Tools", 4, False)]
+          ("a", "Books", 8, True), ("a", "Tools", 4, False),
+          ("b", "Tools", -2, False)]
 
 def pivot(orders, customers):
     totals = Counter()
     for customer, category, amount, refunded in orders:
-        if not refunded and customer in customers:
+        if not refunded and amount >= 0 and customer in customers:
             totals[customers[customer], category] += amount
     return dict(totals)
 
 for (region, category), total in sorted(pivot(orders, customers).items()):
     print(region, category, total)
 `,
-      '        if not refunded and customer in customers:',
-      '        # TODO: keep only rows that count as revenue\n        if customer in customers:')],
+      '        if not refunded and amount >= 0 and customer in customers:',
+      '        # TODO: keep only rows that count as revenue\n        if customer in customers:',
+      `
+people = {"x": "North", "y": "South", "z": "North"}
+sales = [("x", "Books", 8, False), ("z", "Books", 5, False),
+         ("z", "Books", 20, True), ("x", "Books", -4, False),
+         ("x", "Tools", 3, False), ("y", "Books", 10, False),
+         ("missing", "Books", 100, False), ("y", "Music", -1, False)]
+assert pivot(sales, people) == {("North", "Books"): 13, ("North", "Tools"): 3, ("South", "Books"): 10}, "Group by region and category, excluding refunds, negative amounts, and unmatched customers."
+assert pivot([], people) == {}, "No orders should produce no pivot cells."
+`)],
     [
       ['20.1', 'concept', 'What is the purpose of inspecting dtypes after reading a CSV?', ['Sort every row', 'Detect columns parsed with unexpected types', 'Automatically remove duplicate rows', 'Replace all missing values'], 1, 'Numbers and dates may be loaded as strings and need conversion.'],
       ['20.2', 'code-output', 'How much revenue remains after excluding refunds?', ['20', '12', '6', '18'], 3, 'Only the 12 and 6 sales pass the condition.', 'rows = [(12, False), (6, False), (8, True)]\nprint(sum(amount for amount, refund in rows if not refund))'],
@@ -104,19 +121,36 @@ from statistics import median
 rows = [(" A ", "2026/01/03", "0"), ("a", "2026/01/04", "200"),
         ("B", "2026/01/04", ""), ("C", "2026/01/05", "12")]
 
-clean = {}
-for raw_key, raw_date, raw_amount in rows:
-    key = raw_key.strip().casefold()
-    date = datetime.strptime(raw_date, "%Y/%m/%d").date().isoformat()
-    value = float(raw_amount) if raw_amount.strip() else None
-    clean.setdefault(key, (date, value))
+def clean_sales(rows):
+    clean = {}
+    for raw_key, raw_date, raw_amount in rows:
+        key = raw_key.strip().casefold()
+        date = datetime.strptime(raw_date, "%Y/%m/%d").date().isoformat()
+        value = float(raw_amount) if raw_amount.strip() else None
+        clean.setdefault(key, (date, value))
 
-fill = median(value for _, value in clean.values() if value is not None)
-for key, (date, value) in clean.items():
-    print(key, date, fill if value is None else value)
+    valid = [value for _, value in clean.values() if value is not None]
+    fill = median(valid) if valid else None
+    return {key: (date, fill if value is None else value)
+            for key, (date, value) in clean.items()}
+
+for key, (date, value) in clean_sales(rows).items():
+    print(key, date, value)
 `,
-      '    print(key, date, fill if value is None else value)',
-      '    # TODO: print the imputed amount when value is missing\n    print(key, date, value)')],
+      '    return {key: (date, fill if value is None else value)\n            for key, (date, value) in clean.items()}',
+      '    # TODO: use fill for each missing amount before returning\n    return clean',
+      `
+result = clean_sales([(" ALPHA ", "2026/02/01", "0"),
+                      ("alpha ", "2026/02/09", "999"),
+                      (" BETA", "2026/02/02", " "),
+                      ("GAMMA ", "2026/02/03", "2"),
+                      ("DELTA", "2026/02/04", ""),
+                      (" EPSILON ", "2026/02/05", "100")])
+assert set(result) == {"alpha", "beta", "gamma", "delta", "epsilon"}, "Trim and normalize IDs, then deduplicate by the normalized ID."
+assert result["alpha"] == ("2026-02-01", 0.0) and result["gamma"] == ("2026-02-03", 2.0) and result["epsilon"] == ("2026-02-05", 100.0), "Normalize dates to ISO format, keep the first occurrence of duplicate IDs, and preserve observed amounts, including zero."
+assert result["beta"] == ("2026-02-02", 2.0) and result["delta"] == ("2026-02-04", 2.0), "Fill every missing amount with the median of valid deduplicated amounts, including zero."
+assert clean_sales([]) == {}, "An empty feed should produce no records."
+`)],
     [
       ['21.1', 'code-output', 'What normalized ID is printed?', ['WA-2', 'wa-2', 'wa2', ' WA-2 '], 1, 'strip removes surrounding whitespace; casefold normalizes letter case.', 'print(" WA-2 ".strip().casefold())'],
       ['21.2', 'concept', 'Why should 0 not be filled by a missing-value imputer?', ['Zero is always invalid', 'Imputers only operate on strings', 'Zero is an observed numeric value', 'Missing cannot be represented'], 2, 'A genuine zero is part of the data and is distinct from no observation.'],
@@ -170,7 +204,12 @@ for key, text in retrieve(question, 2):
 print("Question:", question)
 `,
       '    return [(key, text) for score, key, text in ranked if score > 0][:k]',
-      '    # TODO: retain at most k passages that share evidence with the query\n    return [(key, text) for score, key, text in ranked]')],
+      '    # TODO: retain at most k passages that share evidence with the query\n    return [(key, text) for score, key, text in ranked]',
+      `
+assert retrieve("Sunday lab visitors", 3) == [("[2]", chunks["[2]"]), ("[1]", chunks["[1]"])], "Rank matching passages by similarity and omit zero-score passages even with room for more."
+assert retrieve("Sunday lab visitors", 1) == [("[2]", chunks["[2]"])], "Apply k to keep only the highest-ranked matches."
+assert retrieve("quantum entanglement", 3) == [], "A no-match query should return no passages."
+`)],
     [
       ['22.1', 'concept', 'Why preserve IDs while chunking documents?', ['So rank cannot change', 'So answers can cite the original passages', 'So chunk length is always one', 'So text need not be indexed'], 1, 'Chunk IDs trace evidence back to the corresponding source passage.'],
       ['22.2', 'mcq', 'Why does inverse document frequency downweight a term found in nearly every chunk?', ['Such a term is less useful for distinguishing passages', 'Such a term is always misspelled', 'It cannot occur in the query', 'All terms should receive the same weight'], 0, 'Terms present almost everywhere give less evidence that a specific document is relevant.'],

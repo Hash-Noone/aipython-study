@@ -2,6 +2,7 @@ interface Namespace { destroy(): void }
 interface Pyodide {
   setStdout(config: { batched(line: string): void }): void
   setStderr(config: { batched(line: string): void }): void
+  loadPackagesFromImports(code: string): Promise<void>
   runPython(code: string): Namespace
   runPythonAsync(code: string, options: { globals: Namespace }): Promise<unknown>
 }
@@ -35,17 +36,21 @@ scope.onmessage = async ({ data: code }) => {
   }
   const start = performance.now()
   let namespace: Namespace | undefined
+  let failed = false
   try {
     python.setStdout({ batched: capture(output) })
     python.setStderr({ batched: capture(errors) })
+    await python.loadPackagesFromImports(code)
+    scope.postMessage({ kind: 'running' })
     namespace = python.runPython('{"__name__": "__main__"}')
     await python.runPythonAsync(code, { globals: namespace })
   } catch (error) {
+    failed = true
     errors.push(String(error))
   } finally {
     namespace?.destroy()
   }
-  scope.postMessage({ kind: 'result', result: { output, errors, elapsed: performance.now() - start } })
+  scope.postMessage({ kind: 'result', result: { output, errors, failed, elapsed: performance.now() - start } })
 }
 
 export {}
