@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { curriculum } from '../data'
 import type { Chapter, QuizQuestion } from '../data'
 import { locationHash, parseLocation } from './location'
@@ -52,7 +52,7 @@ export function readProgress(raw: string | null): Progress {
 
 export function grade(progress: Progress, chapter: Chapter, question: QuizQuestion, option: number): Progress {
   const attempt = progress.answers[chapter.id] ?? {}
-  if (attempt[question.id] !== undefined) return progress
+  if (chapter.quiz.find((q) => attempt[q.id] === undefined)?.id !== question.id) return progress
   const answers = { ...attempt, [question.id]: option }
   const correct = chapter.quiz.reduce((count, q) => count + Number(answers[q.id] === q.correctIndex), 0)
   const best = chapter.quiz.every((q) => answers[q.id] !== undefined)
@@ -73,31 +73,63 @@ function loadProgress() {
   return readProgress(localStorage.getItem(key))
 }
 
+function withProgressLock(commit: () => void) {
+  if (navigator.locks) void navigator.locks.request(key, commit).catch(commit)
+  else commit()
+}
+
 export function useProgress() {
   const [progress, setProgress] = useState(() => {
     try { return loadProgress() } catch { return blank }
   })
-  useEffect(() => {
-    function syncProgress(event: StorageEvent) {
-      if (event.key !== key && event.key !== null) return
+  const latest = useRef(progress)
+  const pending = useRef<Array<(current: Progress) => Progress>>([])
+  const savedRaw = useRef<string | null | undefined>(undefined)
+
+  const flush = useCallback((raw: string | null | undefined, transform?: (current: Progress) => Progress) => {
+    if (transform) pending.current.push(transform)
+    if (raw !== undefined) savedRaw.current = raw
+    const saved = raw === undefined ? latest.current : readProgress(raw)
+    const next = raw === undefined
+      ? transform?.(saved) ?? saved
+      : pending.current.reduce((current, mutation) => mutation(current), saved)
+    if (pending.current.length) {
       try {
-        if (event.storageArea === localStorage) setProgress(loadProgress())
-      } catch { /* Storage unavailable. */ }
+        if (raw === undefined || next !== saved) {
+          const serialized = JSON.stringify(next)
+          localStorage.setItem(key, serialized)
+          savedRaw.current = serialized
+        }
+        pending.current = []
+      } catch { /* Keep pending mutations for the next write. */ }
     }
-    window.addEventListener('storage', syncProgress)
-    return () => window.removeEventListener('storage', syncProgress)
+    latest.current = next
+    setProgress(next)
   }, [])
 
-  function update(change: (current: Progress) => Progress) {
-    try {
-      const next = change(loadProgress())
-      localStorage.setItem(key, JSON.stringify(next))
-      setProgress(next)
-    } catch {
-      setProgress(change)
-    }
+  function update(transform: (current: Progress) => Progress) {
+    withProgressLock(() => {
+      let raw: string | null | undefined
+      try { raw = localStorage.getItem(key) } catch { /* Keep using in-memory progress. */ }
+      flush(raw, transform)
+    })
   }
 
+  useEffect(() => {
+    function sync(event?: StorageEvent) {
+      if (event && event.key !== key && event.key !== null) return
+      withProgressLock(() => {
+        try {
+          if (event && event.storageArea !== localStorage) return
+          const raw = localStorage.getItem(key)
+          if (raw !== savedRaw.current) flush(raw)
+        } catch { /* Storage unavailable. */ }
+      })
+    }
+    window.addEventListener('storage', sync)
+    sync()
+    return () => window.removeEventListener('storage', sync)
+  }, [flush])
   return {
     progress,
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>

@@ -3,7 +3,7 @@ import { Bookmark, BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Fil
 import { curriculum } from './data'
 import type { Chapter } from './data'
 import type { Panel } from './components/Explorer'
-import { filtered, Quiz, QuizRoadmap } from './components/Quiz'
+import { filtered, filters, Quiz, QuizRoadmap } from './components/Quiz'
 import type { Filter } from './components/Quiz'
 import { Workbench } from './components/Workbench'
 import { defaultLocation, guide, locationHash, parseLocation } from './utils/location'
@@ -11,9 +11,24 @@ import type { Location, Target } from './utils/location'
 import { readLastLocation, rememberLocation, stats, useProgress } from './utils/progress'
 import type { PythonStatus } from './utils/pyodide'
 
+const selectionKey = 'aipython-studio-quiz-selection-v1'
+
+function readSelection() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(selectionKey) ?? 'null')
+    const filter = filters.find((value) => value === saved?.filter) ?? 'All'
+    const list = filtered(filter)
+    return { filter, chapter: list.find((item) => item.id === saved?.chapterId) ?? list[0] }
+  } catch {
+    return { filter: filters[0], chapter: curriculum[0] }
+  }
+}
+
 export default function App() {
-  const [location, setLocation] = useState(() => parseLocation(window.location.hash) ?? readLastLocation() ?? defaultLocation)
-  const [filter, setFilter] = useState<Filter>('All')
+  const [initialSelection] = useState(readSelection)
+  const [location, setLocation] = useState<Location>(() => parseLocation(window.location.hash) ?? readLastLocation()
+    ?? { mode: 'quiz', chapter: initialSelection.chapter })
+  const [filter, setFilter] = useState(initialSelection.filter)
   const [panel, setPanel] = useState<Panel>('explorer')
   const [status, setStatus] = useState<PythonStatus>('Ready')
   const [drawer, setDrawer] = useState(false)
@@ -52,6 +67,13 @@ export default function App() {
     }
     setLocation(nextLocation)
   }
+
+  useEffect(() => {
+    if (mode !== 'quiz') return
+    try {
+      localStorage.setItem(selectionKey, JSON.stringify({ filter: activeFilter, chapterId: activeChapter.id }))
+    } catch { /* Storage unavailable. */ }
+  }, [mode, activeFilter, activeChapter.id])
 
   function chooseQuiz(chapter: Chapter) {
     if (!filtered(filter).some((item) => item.id === chapter.id)) setFilter('All')
@@ -104,7 +126,7 @@ export default function App() {
       {drawer && <button className="drawer-scrim mobile-only" aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
       {mode === 'quiz' && <div className="quiz-workspace">
         <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} onFilter={chooseFilter} onChapter={chooseQuiz} />
-        <Quiz key={activeChapter.id} chapter={activeChapter} next={next} progress={progress}
+        <Quiz key={activeChapter.id} chapter={activeChapter} next={next} progress={progress} drawer={drawer}
           answer={(q, option) => answer(activeChapter, q, option)} retry={() => retry(activeChapter.id)}
           onNext={chooseQuiz} openStudy={() => showStudy(activeChapter, true)} />
       </div>}

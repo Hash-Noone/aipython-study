@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Check, Circle, Code2, Flame, RotateCcw, X } from 'lucide-react'
 import { curriculum } from '../data'
 import type { Chapter, QuizQuestion } from '../data'
@@ -48,29 +48,55 @@ export function reference(chapter: Chapter, number: string, page: number) {
   return chapter.track === 'applied' ? 'Applied lab · §' + number : '§' + number + ' · p. ' + page
 }
 
-export function Quiz({ chapter, next, progress, answer, retry, openStudy, onNext }: {
-  chapter: Chapter; next?: Chapter; progress: Progress
+function QuizCode({ code }: { code?: string }) {
+  return code ? <pre className="quiz-code"><code><CodeText code={code} /></code></pre> : null
+}
+
+function mobileRoadmapOpen(drawer: boolean) {
+  return drawer && window.matchMedia('(max-width: 760px)').matches
+}
+
+export function Quiz({ chapter, next, progress, drawer, answer, retry, openStudy, onNext }: {
+  chapter: Chapter; next?: Chapter; progress: Progress; drawer: boolean
   answer(question: QuizQuestion, option: number): void; retry(): void; openStudy(): void; onNext(chapter: Chapter): void
 }) {
   const attempt = progress.answers[chapter.id] ?? {}
-  const setupIndex = chapter.quiz.findIndex((q) => attempt[q.id] === undefined)
-  const [step, setStep] = useState(setupIndex === -1 ? chapter.quiz.length : setupIndex)
+  const unanswered = chapter.quiz.findIndex((q) => attempt[q.id] === undefined)
+  const furthest = unanswered === -1 ? chapter.quiz.length : unanswered
+  const [position, setStep] = useState(furthest)
+  const step = Math.min(position, furthest)
   const [review, setReview] = useState(true)
+  const main = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const nextButton = useRef<HTMLButtonElement>(null)
   const question = chapter.quiz[step]
   const chosen = question ? attempt[question.id] : undefined
+  const previous = useRef({ step, chosen })
   const correct = question ? chosen === question.correctIndex : false
   const mistakes = chapter.quiz.filter((q) => attempt[q.id] !== q.correctIndex)
   const score = chapter.quiz.length - mistakes.length
 
-  useEffect(() => {
-    if (chosen !== undefined) nextButton.current?.focus({ preventScroll: true })
-  }, [chosen, question])
+  useLayoutEffect(() => {
+    const last = previous.current
+    previous.current = { step, chosen }
+    if (position !== step) setStep(step)
+    if (!main.current || mobileRoadmapOpen(drawer)) return
+    if (last.step !== step) {
+      main.current.scrollTop = 0
+      heading.current?.focus({ preventScroll: true })
+    } else if (last.chosen === undefined && chosen !== undefined && nextButton.current) {
+      const button = nextButton.current
+      button.focus({ preventScroll: true })
+      if (button.getBoundingClientRect().bottom > main.current.getBoundingClientRect().bottom) {
+        button.scrollIntoView({ block: 'nearest' })
+      }
+    }
+  }, [chosen, drawer, position, step])
 
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       const target = event.target
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+      if (mobileRoadmapOpen(drawer) || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
           target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
       if (question && chosen === undefined && /^[1-4]$/.test(event.key)) {
         const option = Number(event.key) - 1
@@ -78,28 +104,26 @@ export function Quiz({ chapter, next, progress, answer, retry, openStudy, onNext
       } else if (question && chosen !== undefined && event.key === 'Enter' &&
         (target === nextButton.current || !(target instanceof HTMLElement && target.closest('button, a')))) {
         event.preventDefault()
-        setStep((index) => index + 1)
+        setStep(step + 1)
       }
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [answer, question, chosen])
+  }, [answer, question, chosen, drawer, step])
 
-  return <section className="quiz-main" aria-label="Quiz questions">
+  return <section ref={main} className="quiz-main" aria-label="Quiz questions">
     <div className="quiz-content">
       <div className="eyebrow"><BookOpen size={15} /> {chapter.track === 'applied' ? 'APPLIED DATA & AI' : 'AIPYTHON PDF'} <span>/</span> {chapter.track === 'applied' ? 'LAB' : 'CHAPTER'} {String(chapter.id).padStart(2, '0')}</div>
       <h1>{chapter.title}</h1>
       <p className="lead">{chapter.summary}</p>
       {!question ? <div className="question-card">
         <div className="eyebrow"><Check size={15} /> CHAPTER COMPLETE</div>
-        <h2>{score} of {chapter.quiz.length} correct · {Math.round(100 * score / chapter.quiz.length)}%</h2>
+        <h2 ref={heading} tabIndex={-1}>{score} of {chapter.quiz.length} correct · {Math.round(100 * score / chapter.quiz.length)}%</h2>
         <p>{mistakes.length === 0 ? 'No mistakes to review.' : 'Review each missed answer before trying again or moving on.'}</p>
         {mistakes.length > 0 && <button className="btn" onClick={() => setReview(!review)} aria-expanded={review}>{review ? 'Hide mistakes' : 'Review mistakes'}</button>}
         {review && mistakes.map((q) => <article className="mistake" key={q.id}>
           <span className="badge">{reference(chapter, q.sectionRef, q.page)}</span>
-          <h3>{q.prompt}</h3>
-          {q.codeSnippet && <pre className="quiz-code"><code><CodeText code={q.codeSnippet} /></code></pre>}
-          <p>Your answer: {q.options[attempt[q.id]] ?? 'Not answered'}</p>
+          <h3>{q.prompt}</h3><QuizCode code={q.codeSnippet} /><p>Your answer: {q.options[attempt[q.id]] ?? 'Not answered'}</p>
           <p className="good">Correct: {q.options[q.correctIndex]}</p><p>{q.explanation}</p>
         </article>)}
         <div className="card-actions">
@@ -114,8 +138,8 @@ export function Quiz({ chapter, next, progress, answer, retry, openStudy, onNext
             {chapter.quiz.map((q, i) => <i key={q.id} className={i === step ? 'active' : attempt[q.id] !== undefined ? 'answered' : ''} />)}
           </span></span>
         </div>
-        <h2>{question.prompt}</h2>
-        {question.codeSnippet && <pre className="quiz-code"><code><CodeText code={question.codeSnippet} /></code></pre>}
+        <h2 ref={heading} tabIndex={-1}>{question.prompt}</h2>
+        <QuizCode code={question.codeSnippet} />
         <div className="options">
           {question.options.map((option, index) => <button key={option} disabled={chosen !== undefined}
             className={'option ' + (chosen === undefined ? '' : index === question.correctIndex ? 'right' : chosen === index ? 'wrong' : '')}
@@ -130,9 +154,9 @@ export function Quiz({ chapter, next, progress, answer, retry, openStudy, onNext
           <button className="btn" onClick={openStudy}><Code2 size={15} /> Open in VS Code Study Mode</button>
         </div>}
         <div className="card-actions quiz-actions">
-          <button className="btn" disabled={step === 0} onClick={() => setStep((index) => index - 1)}><ArrowLeft size={15} /> Previous</button>
+          <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}><ArrowLeft size={15} /> Previous</button>
           <small>Press <kbd>1–4</kbd> to answer</small>
-          <button ref={nextButton} className="btn primary" disabled={chosen === undefined} onClick={() => setStep((index) => index + 1)}>
+          <button ref={nextButton} className="btn primary" disabled={chosen === undefined} onClick={() => setStep(step + 1)}>
             {step + 1 === chapter.quiz.length ? 'View results' : 'Next'} <ArrowRight size={16} />
           </button>
         </div>
