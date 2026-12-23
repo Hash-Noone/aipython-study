@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, Code2, FileText, Folder, FolderOpen, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Award, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, Code2, FileText, Flame, Folder, FolderOpen, Search } from 'lucide-react'
 import { appliedTracks, chapters, curriculum } from '../data'
 import type { Chapter } from '../data'
+import type { User } from '../utils/api'
 import { guide } from '../utils/location'
 import type { Target } from '../utils/location'
-import { stats } from '../utils/progress'
 import type { Progress } from '../utils/progress'
+import type { KnowledgeRank } from '../utils/ranks'
 import { reference } from './Quiz'
 
 export type Panel = 'explorer' | 'search' | 'bookmarks' | 'stats'
@@ -20,8 +21,9 @@ const searchable = curriculum.flatMap<{ target: Target; label: string; text: str
     text: file.filename + ' ' + file.title + ' ' + file.description + ' ' + file.code })),
 ])
 
-export function Explorer({ panel, active, open, progress, drawerOpen }: {
-  panel: Panel; active: Target | undefined; open(target: Target): void; progress: Progress; drawerOpen: boolean
+export function Explorer({ panel, active, open, progress, rank, user, drawerOpen }: {
+  panel: Panel; active: Target | undefined; open(target: Target): void; progress: Progress;
+  rank: KnowledgeRank; user?: User; drawerOpen: boolean
 }) {
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
   const [labs, setLabs] = useState(true)
@@ -29,7 +31,6 @@ export function Explorer({ panel, active, open, progress, drawerOpen }: {
   const terms = query.trim().toLowerCase().split(/\s+/)
   const results = query.trim() ? searchable.filter((result) => terms.every((word) => result.text.toLowerCase().includes(word))) : []
   const bookmarks = searchable.filter(({ target }) => target.section && progress.bookmarks.includes(target.section))
-  const totals = stats(progress, curriculum)
   const studied = Object.keys(progress.studied).length
   const sections = curriculum.reduce((total, chapter) => total + chapter.sections.length, 0)
   const Heading = drawerOpen ? 'h1' : 'header'
@@ -84,11 +85,21 @@ export function Explorer({ panel, active, open, progress, drawerOpen }: {
       </button>)}
     </div>}
     {panel === 'stats' && <div className="sidebar-scroll stats-panel">
+      <section className="rank-card" aria-labelledby="knowledge-rank">
+        <h2 id="knowledge-rank">Your knowledge rank</h2>
+        <p className="rank-badge"><Award size={16} /> {rank.title}</p>
+        <p>{rank.mastery}% mastery · {rank.correct}/{rank.totalQuestions} correct</p>
+        {rank.nextTitle ? <>
+          <p className="muted">Next: {rank.nextTitle} at {rank.nextMastery}%</p>
+          <progress value={rank.progressToNext} max={100} aria-label={'Progress to ' + rank.nextTitle} />
+        </> : <p className="good">Highest rank earned</p>}
+        {user ? <p className="streak"><Flame size={14} /> {user.loginStreak}d logon streak · Best {user.longestLoginStreak}d</p>
+          : <p className="muted">Sign in to track your daily logon streak.</p>}
+      </section>
       <BookOpen size={24} className="readme-icon" />
       <h2>Your learning progress</h2>
       <dl>
-        <dt>Completed quizzes</dt><dd>{totals.complete}/{curriculum.length}</dd>
-        <dt>Overall quiz mastery</dt><dd>{totals.mastery}%</dd>
+        <dt>Completed quizzes</dt><dd>{rank.completeChapters}/{curriculum.length}</dd>
         <dt>Sections studied</dt><dd>{studied}/{sections}</dd>
         <dt>Correct streak</dt><dd>{progress.streak}</dd>
       </dl>

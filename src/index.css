@@ -150,6 +150,7 @@ progress { display: block; width: 100%; height: 5px; accent-color: var(--status)
 .roadmap-overview .row-between { font-size: 12px; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .streak { display: flex; align-items: center; color: var(--gold); font-size: 12px; gap: 5px; }
+.rank-badge { display: inline-flex; align-items: center; gap: 5px; color: var(--blue-text); font-size: 12px; font-weight: 650; }
 .filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 12px 12px; border-bottom: 1px solid var(--border); }
 .filters button { border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 10px; color: var(--text); }
 .filters button[aria-pressed=true] { background: var(--active-bg); color: var(--blue-text); border-color: var(--control-border); }
@@ -226,6 +227,8 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 .stats-panel h2 { margin: 7px 0 12px; font-size: 17px; }
 .stats-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 12px; }
 .stats-panel progress { margin-top: 12px; }
+.rank-card { display: grid; gap: 6px; margin: 0 0 16px; padding: 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); font-size: 12px; }
+.rank-card h2, .rank-card progress { margin: 0; }
 .editor-shell { --terminal-size: clamp(96px, 23dvh, 220px); display: grid; min-width: 0; min-height: 0; grid-template-rows: 37px 29px minmax(0, 1fr) var(--terminal-size); }
 .editor-shell.terminal-collapsed { --terminal-size: auto; }
 .tab-strip { display: flex; min-width: 0; overflow: auto hidden; background: var(--title-bg); scrollbar-width: thin; }
@@ -305,7 +308,7 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 .auth-content input { min-width: 0; padding: 6px 8px; color: var(--text); background: var(--input-bg); border: 1px solid var(--control-border); border-radius: 4px; }
 .auth-content form .primary { justify-self: start; }
 @media (max-width: 580px) {
-  .account-name, .status-bar .status-mastery { display: none; }
+  .account-name { display: none; }
 }
 @media (max-width: 760px) {
   .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: 43px minmax(0, 1fr) 23px; }
@@ -343,8 +346,10 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
   .editor-toolbar p { display: none; }
   .editor-keyboard-hint { padding-block: 1px; }
 }
+@media (max-width: 450px) {
+  .status-bar .status-prefix { display: none; }
+}
 @media (max-width: 360px) {
   .mode-switch button { gap: 3px; padding-inline: 6px; }
   .dots { display: none; }
-  .status-bar .status-mastery { display: none; }
 }

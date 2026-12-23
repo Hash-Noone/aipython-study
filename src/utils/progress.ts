@@ -62,13 +62,6 @@ export function grade(progress: Progress, chapter: Chapter, question: QuizQuesti
     streak: option === question.correctIndex ? progress.streak + 1 : 0 }
 }
 
-export function stats(progress: Progress, chapters: Chapter[]) {
-  const questions = chapters.reduce((n, c) => n + c.quiz.length, 0)
-  const complete = chapters.filter((c) => progress.best[c.id] !== undefined).length
-  const correct = chapters.reduce((n, c) => n + (progress.best[c.id] ?? 0), 0)
-  return { complete, mastery: questions ? Math.round(100 * correct / questions) : 0 }
-}
-
 function loadProgress() {
   return readProgress(localStorage.getItem(key))
 }

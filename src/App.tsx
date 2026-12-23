@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Bookmark, BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, GitBranch, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import { Award, Bookmark, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, Flame, GitBranch, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { curriculum } from './data'
 import type { Chapter } from './data'
 import type { Panel } from './components/Explorer'
@@ -11,8 +11,9 @@ import { defaultLocation, guide, locationHash, parseLocation } from './utils/loc
 import type { Location, Target } from './utils/location'
 import { ApiError, getProfile, readToken, saveStudyState, storeToken, themeKey } from './utils/api'
 import type { Profile, StudyState, Theme, User } from './utils/api'
-import { readLastLocation, readProgress, rememberLocation, stats, useProgress } from './utils/progress'
+import { readLastLocation, readProgress, rememberLocation, useProgress } from './utils/progress'
 import type { PythonStatus } from './utils/pyodide'
+import { getRank } from './utils/ranks'
 
 const selectionKey = 'aipython-studio-quiz-selection-v1'
 type SyncStatus = 'idle' | 'saving' | 'saved' | 'error'
@@ -64,7 +65,7 @@ export default function App() {
   const { progress, replaceProgress, restoreGuestProgress, answer, retry, mark, toggleBookmark } = useProgress()
   const { mode, chapter: activeChapter } = location
   const active = location.mode === 'study' && location.filename !== null ? location : undefined
-  const overall = stats(progress, curriculum)
+  const rank = getRank(progress, curriculum)
   const activeFilter = filtered(filter).includes(activeChapter) ? filter : 'All'
   const shown = filtered(activeFilter)
   const next = shown[shown.indexOf(activeChapter) + 1]
@@ -306,18 +307,20 @@ export default function App() {
       </nav>
       {drawerOpen && <button className="drawer-scrim mobile-only" aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
       {mode === 'quiz' && <div className="quiz-workspace">
-        <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} drawerOpen={drawerOpen} onFilter={chooseFilter} onChapter={chooseQuiz} />
+        <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} rank={rank} loginStreak={user?.loginStreak}
+          drawerOpen={drawerOpen} onFilter={chooseFilter} onChapter={chooseQuiz} />
         <Quiz key={(user?.id ?? 'guest') + ':' + activeChapter.id} chapter={activeChapter} next={next} progress={progress} covered={drawerOpen || authOpen}
           answer={(q, option) => answer(activeChapter, q, option)} retry={() => retry(activeChapter.id)}
           onNext={chooseQuiz} openStudy={() => showStudy(activeChapter, true)} />
       </div>}
       <Workbench visible={mode === 'study'} mobile={mobile} covered={drawerOpen || authOpen} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
-        status={status} setStatus={setStatus} open={openTarget} />
+        rank={rank} user={user} status={status} setStatus={setStatus} open={openTarget} />
     </main>
     <footer className="status-bar">
       <span className="status-chapter"><GitBranch size={14} /> {String(activeChapter.id).padStart(2, '0')} · {activeChapter.title}</span>
-      <span className="status-python"><Code2 size={14} /> Python: {status}</span>
-      <span className="status-mastery"><BookOpen size={14} /> {overall.mastery}% quiz mastery</span>
+      <span className="status-python"><Code2 size={14} /><span className="status-prefix">Python:</span> {status}</span>
+      <span className="status-rank" title={rank.mastery + '% quiz mastery'}><Award size={14} /> {rank.title}</span>
+      {user && <span className="status-logon"><Flame size={14} /> {user.loginStreak}d<span className="status-prefix">logon streak</span></span>}
       {user && <span role="status">{syncStatus === 'saved' ? 'Synced' : syncStatus === 'error' ? 'Sync failed' : 'Saving…'}</span>}
       <a className="attribution" href="https://aipython.org" target="_blank" rel="noreferrer"
         aria-label={mobile ? 'AIPython · CC BY-NC-SA 4.0 · Poole & Mackworth' : undefined}>

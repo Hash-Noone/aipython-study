@@ -77,7 +77,7 @@ test('account API persists study state in PostgreSQL across server restarts', { 
   await call('/state', { status: 401 })
   await register({ email: 'not-an-email', password: '123' }, 400)
   const { user, token, state } = await register(account)
-  assert.deepEqual(user, { id: user.id, email: 'learner@example.com', name: 'Learner' })
+  assert.deepEqual(user, { id: user.id, email: 'learner@example.com', name: 'Learner', loginStreak: 1, longestLoginStreak: 1 })
   assert.equal(state, null)
   assert.deepEqual(await call('/auth/me', { token }), { user, state: null })
   await register({ ...account, email: 'learner@example.com' }, 409)
@@ -99,4 +99,24 @@ test('account API persists study state in PostgreSQL across server restarts', { 
   const resumed = await login(account)
   assert.deepEqual(resumed.user, user)
   assert.deepEqual(resumed.state, latest)
+
+  await t.test('daily logon streak increments once, then resets after a gap', async () => {
+    const setLastLogin = (daysAgo) => pool.query(`
+      UPDATE ${schema}.users SET last_login_date = (NOW() AT TIME ZONE 'UTC')::date - $1::integer WHERE id = $2
+    `, [daysAgo, user.id])
+    await setLastLogin(1)
+    const visits = await Promise.all([call('/auth/me', { token }), login(account), call('/auth/me', { token })])
+    for (const visit of visits) {
+      assert.equal(visit.user.loginStreak, 2)
+      assert.equal(visit.user.longestLoginStreak, 2)
+    }
+    await setLastLogin(2)
+    await login({ ...account, password: 'wrong password' }, 401)
+    const { rows: [before] } = await pool.query('SELECT login_streak FROM ' + schema + '.users WHERE id = $1', [user.id])
+    assert.equal(before.login_streak, 2)
+    const after = await login(account)
+    assert.equal(after.user.loginStreak, 1)
+    assert.equal(after.user.longestLoginStreak, 2)
+    assert.deepEqual((await call('/auth/me', { token })).user, after.user)
+  })
 })
