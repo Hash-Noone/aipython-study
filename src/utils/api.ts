@@ -5,7 +5,13 @@ const tokenKey = 'aipython-studio-token-v1'
 export const themeKey = 'aipython-studio-theme-v1'
 export type Theme = 'dark' | 'light'
 
-export interface User { id: number; email: string; name: string }
+export interface User {
+  id: number
+  email: string
+  name: string
+  loginStreak: number
+  longestLoginStreak: number
+}
 export interface StudyState {
   progress: Progress
   lastLocation: string | null

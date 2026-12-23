@@ -2,9 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ChevronDown, ChevronRight, ChevronUp, Code2, FileText, Terminal, X } from 'lucide-react'
 import { curriculum } from '../data'
 import type { Chapter } from '../data'
+import type { User } from '../utils/api'
 import { createPythonRunner } from '../utils/pyodide'
 import type { PythonResult, PythonStatus } from '../utils/pyodide'
 import type { Progress } from '../utils/progress'
+import type { KnowledgeRank } from '../utils/ranks'
 import { guide } from '../utils/location'
 import type { Target } from '../utils/location'
 import { Explorer, StudyGuide, tabKey } from './Explorer'
@@ -31,9 +33,9 @@ function readDrafts(): Record<string, string> {
   }
 }
 
-export function Workbench({ visible, mobile, covered, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
+export function Workbench({ visible, mobile, covered, active, panel, progress, rank, user, mark, toggleBookmark, quiz, status, setStatus, open }: {
   visible: boolean; mobile: boolean; covered: boolean; active: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
-  quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; open(target: Target | undefined): void
+  rank: KnowledgeRank; user?: User; quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; open(target: Target | undefined): void
 }) {
   const [tabs, setTabs] = useState<Target[]>(() => visible ? [] : [initialTarget])
   const [drafts, setDrafts] = useState(readDrafts)
@@ -135,7 +137,7 @@ export function Workbench({ visible, mobile, covered, active, panel, progress, m
   const chapter = active?.chapter
   const pdfChapters = curriculum.filter((c) => c.track === 'pdf')
   return <div className="workbench" hidden={!visible}>
-    <Explorer panel={panel} active={active} open={open} progress={progress} drawerOpen={covered} />
+    <Explorer panel={panel} active={active} open={open} progress={progress} rank={rank} user={user} drawerOpen={covered} />
     <section className={'editor-shell' + (expanded ? '' : ' terminal-collapsed')} aria-label="VS Code study editor" inert={covered}>
       <div className="tab-strip" role="group" aria-label="Open editor tabs">
         {tabs.map((target, index) => <div key={tabKey(target)} ref={tabKey(target) === selected ? activeTab : undefined}
