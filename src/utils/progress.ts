@@ -115,12 +115,22 @@ export function useProgress() {
     progress,
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>
       update((current) => grade(current, chapter, question, option)),
-    retry: (id: number) => update((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
-    mark: (number: string) => update((current) => {
-      const studied = { ...current.studied }
-      if (studied[number]) delete studied[number]
-      else studied[number] = true
-      return { ...current, studied }
-    }),
+    retry: (id: number) => {
+      const target = JSON.stringify(latest.current.answers[id] ?? {})
+      update((current) => {
+        if (JSON.stringify(current.answers[id] ?? {}) !== target) return current
+        return { ...current, answers: { ...current.answers, [id]: {} } }
+      })
+    },
+    mark: (number: string) => {
+      const checked = !latest.current.studied[number]
+      update((current) => {
+        if (Boolean(current.studied[number]) === checked) return current
+        const studied = { ...current.studied }
+        if (checked) studied[number] = true
+        else delete studied[number]
+        return { ...current, studied }
+      })
+    },
   }
 }
