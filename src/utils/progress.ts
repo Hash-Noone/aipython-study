@@ -62,6 +62,22 @@ export function grade(progress: Progress, chapter: Chapter, question: QuizQuesti
     streak: option === question.correctIndex ? progress.streak + 1 : 0 }
 }
 
+export function mergeGuestProgress(saved: Progress, guest: Progress): Progress {
+  const answers = { ...saved.answers }
+  const best = { ...saved.best }
+  for (const chapter of curriculum) {
+    const id = chapter.id
+    const guestAnswers = guest.answers[id]
+    if (guestAnswers && ((guest.best[id] ?? -1) > (saved.best[id] ?? -1) ||
+        Object.keys(guestAnswers).length > Object.keys(saved.answers[id] ?? {}).length)) {
+      answers[id] = guestAnswers
+    }
+    if (guest.best[id] !== undefined) best[id] = Math.max(guest.best[id], saved.best[id] ?? 0)
+  }
+  return { answers, best, studied: { ...saved.studied, ...guest.studied },
+    bookmarks: [...new Set([...saved.bookmarks, ...guest.bookmarks])], streak: Math.max(saved.streak, guest.streak) }
+}
+
 function loadProgress() {
   return readProgress(localStorage.getItem(key))
 }
