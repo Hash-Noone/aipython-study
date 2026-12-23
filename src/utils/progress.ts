@@ -69,25 +69,47 @@ export function stats(progress: Progress, chapters: Chapter[]) {
   return { complete, mastery: questions ? Math.round(100 * correct / questions) : 0 }
 }
 
+function loadProgress() {
+  return readProgress(localStorage.getItem(key))
+}
+
 export function useProgress() {
   const [progress, setProgress] = useState(() => {
-    try { return readProgress(localStorage.getItem(key)) } catch { return blank }
+    try { return loadProgress() } catch { return blank }
   })
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(progress)) } catch { /* Storage unavailable. */ }
-  }, [progress])
+    function syncProgress(event: StorageEvent) {
+      if (event.key !== key && event.key !== null) return
+      try {
+        if (event.storageArea === localStorage) setProgress(loadProgress())
+      } catch { /* Storage unavailable. */ }
+    }
+    window.addEventListener('storage', syncProgress)
+    return () => window.removeEventListener('storage', syncProgress)
+  }, [])
+
+  function update(change: (current: Progress) => Progress) {
+    try {
+      const next = change(loadProgress())
+      localStorage.setItem(key, JSON.stringify(next))
+      setProgress(next)
+    } catch {
+      setProgress(change)
+    }
+  }
+
   return {
     progress,
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>
-      setProgress((current) => grade(current, chapter, question, option)),
-    retry: (id: number) => setProgress((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
-    toggleBookmark: (number: string) => setProgress((current) => ({
+      update((current) => grade(current, chapter, question, option)),
+    retry: (id: number) => update((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
+    toggleBookmark: (number: string) => update((current) => ({
       ...current,
       bookmarks: current.bookmarks.includes(number)
         ? current.bookmarks.filter((item) => item !== number)
         : [...current.bookmarks, number],
     })),
-    mark: (number: string) => setProgress((current) => {
+    mark: (number: string) => update((current) => {
       const studied = { ...current.studied }
       if (studied[number]) delete studied[number]
       else studied[number] = true
