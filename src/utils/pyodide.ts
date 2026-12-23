@@ -1,7 +1,12 @@
 export type PythonStatus = 'Ready' | 'Loading Pyodide…' | 'Running…'
+export interface PythonEntry {
+  stream: 'stdout' | 'stderr'
+  text: string
+}
 export interface PythonResult {
   output: string[]
   errors: string[]
+  entries: PythonEntry[]
   elapsed: number
 }
 
