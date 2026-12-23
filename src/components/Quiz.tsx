@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Circle, Code2, Flame, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Award, BookOpen, Check, Circle, Code2, Flame, RotateCcw, X } from 'lucide-react'
 import { curriculum } from '../data'
 import type { Chapter, QuizQuestion } from '../data'
-import { stats } from '../utils/progress'
 import type { Progress } from '../utils/progress'
+import type { KnowledgeRank } from '../utils/ranks'
 import { CodeText } from './CodeText'
 
 export const filters = ['All', 'AIPython PDF', 'Applied Data & AI'] as const
@@ -13,18 +13,19 @@ export function filtered(filter: Filter) {
   return curriculum.filter((chapter) => filter === 'All' || chapter.track === (filter === 'AIPython PDF' ? 'pdf' : 'applied'))
 }
 
-export function QuizRoadmap({ chapter, filter, progress, drawerOpen, onFilter, onChapter }: {
-  chapter: Chapter; filter: Filter; progress: Progress; drawerOpen: boolean
+export function QuizRoadmap({ chapter, filter, progress, rank, loginStreak, drawerOpen, onFilter, onChapter }: {
+  chapter: Chapter; filter: Filter; progress: Progress; rank: KnowledgeRank; loginStreak?: number; drawerOpen: boolean
   onFilter(filter: Filter): void; onChapter(chapter: Chapter): void
 }) {
   const list = filtered(filter)
-  const overall = stats(progress, curriculum)
   const Heading = drawerOpen ? 'h1' : 'header'
   return <aside className="sidebar">
     <Heading className="sidebar-heading">COURSE ROADMAP</Heading>
     <div className="roadmap-overview">
-      <div className="row-between"><strong>Overall progress</strong><span>{overall.complete}/{curriculum.length}</span></div>
-      <progress value={overall.complete} max={curriculum.length} aria-label="Chapters completed" />
+      <div className="row-between"><strong>Overall progress</strong><span>{rank.completeChapters}/{curriculum.length}</span></div>
+      <progress value={rank.completeChapters} max={curriculum.length} aria-label="Chapters completed" />
+      <span className="rank-badge"><Award size={14} /> {rank.title} · {rank.mastery}% mastery</span>
+      {loginStreak !== undefined && <span className="streak"><Flame size={14} /> {loginStreak}d logon streak</span>}
       <span className="streak"><Flame size={14} /> {progress.streak} correct streak</span>
     </div>
     <div className="filters" aria-label="Filter chapters">

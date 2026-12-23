@@ -32,6 +32,10 @@ await pool.query(`
     password_hash TEXT NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
   );
+  ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS login_streak INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS longest_login_streak INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS last_login_date DATE;
   CREATE TABLE IF NOT EXISTS user_state (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     progress JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -98,6 +102,27 @@ async function getState(id) {
   return rows[0] ?? null
 }
 
+async function recordLoginStreak(userId, nowDate) {
+  const day = nowDate.toISOString().slice(0, 10)
+  const { rows: [user] } = await pool.query(`
+    UPDATE users
+    SET login_streak = CASE
+          WHEN last_login_date >= $2::date THEN login_streak
+          WHEN last_login_date = $2::date - 1 THEN login_streak + 1
+          ELSE 1
+        END,
+        longest_login_streak = GREATEST(longest_login_streak, CASE
+          WHEN last_login_date >= $2::date THEN login_streak
+          WHEN last_login_date = $2::date - 1 THEN login_streak + 1
+          ELSE 1
+        END),
+        last_login_date = GREATEST(last_login_date, $2::date)
+    WHERE id = $1
+    RETURNING id, email, name, login_streak AS "loginStreak", longest_login_streak AS "longestLoginStreak"
+  `, [userId, day])
+  return user
+}
+
 app.get('/api/health', async (_req, res) => {
   await pool.query('SELECT 1')
   res.json({ ok: true })
@@ -111,25 +136,27 @@ app.post('/api/auth/register', limitAuth, async (req, res) => {
   if (name.length > 100 || name.includes('\0') || email.includes('\0')) {
     return res.status(400).json({ error: 'Enter a valid email and a name of up to 100 characters.' })
   }
-  const { rows: [user] } = await pool.query(`
+  const { rows: [created] } = await pool.query(`
     INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-    ON CONFLICT (email) DO NOTHING RETURNING id, email, name
+    ON CONFLICT (email) DO NOTHING RETURNING id
   `, [email, name, await hashPassword(password)])
-  if (!user) return res.status(409).json({ error: 'An account already exists for that email.' })
+  if (!created) return res.status(409).json({ error: 'An account already exists for that email.' })
+  const user = await recordLoginStreak(created.id, new Date())
   res.status(201).json({ token: tokenFor(user), user, state: null })
 })
 
 app.post('/api/auth/login', limitAuth, async (req, res) => {
   const input = credentials(req.body)
   if (!input || input.email.includes('\0')) return res.status(401).json({ error: 'Incorrect email or password.' })
-  const { rows: [row] } = await pool.query('SELECT id, email, name, password_hash FROM users WHERE email = $1', [input.email])
+  const { rows: [row] } = await pool.query('SELECT id, password_hash FROM users WHERE email = $1', [input.email])
   if (!await passwordMatches(input.password, row?.password_hash)) return res.status(401).json({ error: 'Incorrect email or password.' })
-  const user = { id: row.id, email: row.email, name: row.name }
+  const user = await recordLoginStreak(row.id, new Date())
+  if (!user) return res.status(401).json({ error: 'Incorrect email or password.' })
   res.json({ token: tokenFor(user), user, state: await getState(user.id) })
 })
 
 app.get('/api/auth/me', authenticate, async (req, res) => {
-  const { rows: [user] } = await pool.query('SELECT id, email, name FROM users WHERE id = $1', [req.userId])
+  const user = await recordLoginStreak(req.userId, new Date())
   if (!user) return res.status(401).json({ error: 'Please sign in.' })
   res.json({ user, state: await getState(user.id) })
 })
