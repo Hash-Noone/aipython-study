@@ -15,11 +15,21 @@ export const tabKey = (target: Target) => target.chapter.id + '/' + target.filen
 
 const resourceLabels: Record<Resource['kind'], string> = { video: 'Video', docs: 'Docs', article: 'Article' }
 
+const inlineLink = /\[([^\]\r\n]+)\]\((https:\/\/[^\s<>()]+)\)/g
+const guidePlainText = (text: string) => text.replace(inlineLink, '$1')
+
+function GuideText({ text }: { text: string }) {
+  const parts = text.split(inlineLink)
+  return <>{parts.map((part, index) => index % 3 === 0 ? part : index % 3 === 1
+    ? <a className="study-doc-link" key={index} href={parts[index + 1]} target="_blank" rel="noopener noreferrer">{part}</a>
+    : null)}</>
+}
+
 const searchable = curriculum.flatMap<{ target: Target; label: string; text: string }>((chapter) => [
   { target: { chapter, filename: guide }, label: chapter.title,
     text: [chapter.title, chapter.folderName, chapter.summary, ...chapter.resources.flatMap(({ title, source }) => [title, source])].join(' ') },
   ...chapter.sections.map((section) => ({ target: { chapter, filename: guide, section: section.number },
-    label: section.number + ' ' + section.title, text: section.number + ' ' + section.title + ' ' + section.summary + ' ' + section.keyPoints.join(' ') })),
+    label: section.number + ' ' + section.title, text: [section.number, section.title, guidePlainText(section.summary), ...section.keyPoints.map(guidePlainText)].join(' ') })),
   ...chapter.files.map((file) => ({ target: { chapter, filename: file.filename }, label: file.filename,
     text: file.filename + ' ' + file.title + ' ' + file.description + ' ' + file.code })),
 ])
@@ -159,8 +169,8 @@ export function StudyGuide({ target, progress, mark, toggleBookmark, open, quiz 
       <div className="row-between"><span className="badge">{reference(chapter, section.number, section.page)}</span>
         {progress.studied[section.number] && <span className="good"><Check size={15} /> Studied</span>}</div>
       <h2>{section.title}</h2>
-      <p>{section.summary}</p>
-      <ul>{section.keyPoints.map((point) => <li key={point}>{point}</li>)}</ul>
+      <p><GuideText text={section.summary} /></p>
+      <ul>{section.keyPoints.map((point) => <li key={point}><GuideText text={point} /></li>)}</ul>
       <div className="section-actions">
         <label className="section-check"><input type="checkbox" checked={Boolean(progress.studied[section.number])}
           onChange={() => mark(section.number)} /> Mark Section Studied</label>

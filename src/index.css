@@ -247,6 +247,7 @@ h3 { font-weight: 620; color: var(--heading); font-size: 15px; }
 .editor-body { overflow: auto; min-height: 0; grid-row: 3; }
 .study-guide { width: min(100%, 940px); margin: 0 auto; padding: clamp(18px, 4vw, 37px) clamp(15px, 4vw, 45px); }
 .study-guide .card-actions { margin: 12px 0 20px; }
+.study-doc-link { color: var(--accent); text-decoration: underline; text-underline-offset: .15em; }
 .section-card { padding: 13px 15px; margin-bottom: 10px; border: 1px solid var(--border); background: var(--card); border-radius: 7px; }
 .section-card h2 { margin: 8px 0 4px; font-size: 17px; }
 .section-card ul { padding-left: 20px; list-style: disc; color: var(--text); margin: 6px 0 9px; }
