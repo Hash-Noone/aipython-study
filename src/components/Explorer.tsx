@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, Code2, FileText, Folder, FolderOpen, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, Code2, ExternalLink, FileText, Folder, FolderOpen, PlayCircle, Search } from 'lucide-react'
 import { appliedTracks, chapters, curriculum } from '../data'
-import type { Chapter } from '../data'
+import type { Chapter, Resource } from '../data'
 import { guide } from '../utils/location'
 import type { Target } from '../utils/location'
 import { stats } from '../utils/progress'
@@ -12,8 +12,11 @@ export type Panel = 'explorer' | 'search' | 'bookmarks' | 'stats'
 const panelHeadings: Record<Panel, string> = { explorer: 'EXPLORER', search: 'SEARCH', bookmarks: 'BOOKMARKS', stats: 'PROGRESS / STATS' }
 export const tabKey = (target: Target) => target.chapter.id + '/' + target.filename
 
+const resourceLabels: Record<Resource['kind'], string> = { video: 'Video', docs: 'Docs', article: 'Article' }
+
 const searchable = curriculum.flatMap<{ target: Target; label: string; text: string }>((chapter) => [
-  { target: { chapter, filename: guide }, label: chapter.title, text: chapter.title + ' ' + chapter.folderName + ' ' + chapter.summary },
+  { target: { chapter, filename: guide }, label: chapter.title,
+    text: [chapter.title, chapter.folderName, chapter.summary, ...chapter.resources.flatMap(({ title, source }) => [title, source])].join(' ') },
   ...chapter.sections.map((section) => ({ target: { chapter, filename: guide, section: section.number },
     label: section.number + ' ' + section.title, text: section.number + ' ' + section.title + ' ' + section.summary + ' ' + section.keyPoints.join(' ') })),
   ...chapter.files.map((file) => ({ target: { chapter, filename: file.filename }, label: file.filename,
@@ -68,8 +71,8 @@ export function Explorer({ panel, active, open, progress, drawerOpen }: {
     </div>}
     {panel === 'search' && <div className="sidebar-scroll search-panel">
       <label className="search-input"><Search size={16} /><input placeholder="Search curriculum" value={query}
-        aria-label="Search chapters, sections and code" onChange={(event) => setQuery(event.target.value)} autoFocus /></label>
-      <p className="muted">{query.trim() ? results.length + ' results' : 'Search chapters, sections and Python source.'}</p>
+        aria-label="Search chapters, sections, resources and code" onChange={(event) => setQuery(event.target.value)} autoFocus /></label>
+      <p className="muted">{query.trim() ? results.length + ' results' : 'Search chapters, sections, resources and Python source.'}</p>
       {results.map(({ target, label }) => <button className="search-result" key={tabKey(target) + (target.section ?? '')}
         onClick={() => open(target)}>
         {target.filename === guide ? <FileText size={15} /> : <Code2 size={15} />}
@@ -123,6 +126,24 @@ export function StudyGuide({ target, progress, mark, toggleBookmark, open, quiz 
         Next {unit} <ArrowRight size={15} />
       </button>
     </nav>
+    {chapter.resources.length > 0 && <section className="section-card guide-resources" aria-labelledby="guide-resources-heading">
+      <h2 id="guide-resources-heading">External Resources &amp; Videos</h2>
+      <ul className="resource-list" role="list">
+        {chapter.resources.map(({ title, url, kind, source, note }) => {
+          const Icon = kind === 'video' ? PlayCircle : FileText
+          return <li key={url}>
+            <a className="resource-link" href={url} target="_blank" rel="noopener noreferrer">
+              <span className="resource-details">
+                <span className="resource-title">{title}</span>
+                <span className="resource-meta"><span className="badge"><Icon size={13} aria-hidden="true" /> {resourceLabels[kind]}</span> {source}</span>
+                {note && <span className="resource-note">{note}</span>}
+              </span>
+              <ExternalLink size={15} aria-hidden="true" />
+            </a>
+          </li>
+        })}
+      </ul>
+    </section>}
     {chapter.sections.map((section) => <section className="section-card" key={section.number} id={'section-' + section.number}>
       <div className="row-between"><span className="badge">{reference(chapter, section.number, section.page)}</span>
         {progress.studied[section.number] && <span className="good"><Check size={15} /> Studied</span>}</div>
