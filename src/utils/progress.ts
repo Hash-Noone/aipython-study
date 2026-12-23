@@ -59,16 +59,31 @@ export function useProgress() {
     try { return readProgress(localStorage.getItem(key)) } catch { return blank }
   })
   const latest = useRef(progress)
+  const unsaved = useRef(false)
+  const savedRaw = useRef<string | null | undefined>(undefined)
 
   function update(transform: (current: Progress) => Progress) {
     const commit = () => {
-      let next: Progress
-      try {
-        const current = readProgress(localStorage.getItem(key))
-        next = transform(current)
-        if (next !== current) localStorage.setItem(key, JSON.stringify(next))
-      } catch {
-        next = transform(latest.current)
+      let current = latest.current
+      let needsWrite = unsaved.current
+      if (!needsWrite) {
+        try {
+          savedRaw.current = localStorage.getItem(key)
+          current = readProgress(savedRaw.current)
+        } catch {
+          needsWrite = true
+        }
+      }
+      const next = transform(current)
+      if (needsWrite || next !== current) {
+        try {
+          const raw = JSON.stringify(next)
+          localStorage.setItem(key, raw)
+          savedRaw.current = raw
+          unsaved.current = false
+        } catch {
+          unsaved.current = true
+        }
       }
       latest.current = next
       setProgress(next)
@@ -81,7 +96,12 @@ export function useProgress() {
     function sync(event?: StorageEvent) {
       try {
         if (event && (event.storageArea !== localStorage || (event.key !== key && event.key !== null))) return
-        const saved = readProgress(localStorage.getItem(key))
+        if (!event && unsaved.current) return
+        const raw = localStorage.getItem(key)
+        if (raw === savedRaw.current) return
+        const saved = readProgress(raw)
+        savedRaw.current = raw
+        unsaved.current = false
         latest.current = saved
         setProgress(saved)
       } catch { /* Storage unavailable. */ }
