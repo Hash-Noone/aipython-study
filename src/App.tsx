@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Award, Bookmark, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, Flame, GitBranch, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import { Award, Bookmark, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, Flame, GitBranch, MessageSquare, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { curriculum } from './data'
 import type { Chapter } from './data'
 import type { Panel } from './components/Explorer'
 import { AuthModal } from './components/AuthModal'
 import { filtered, filters, Quiz, QuizRoadmap } from './components/Quiz'
 import type { Filter } from './components/Quiz'
+import { TutorChat } from './components/TutorChat'
 import { Workbench } from './components/Workbench'
 import { defaultLocation, guide, locationHash, parseLocation } from './utils/location'
 import type { Location, Target } from './utils/location'
@@ -55,6 +56,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [restoring, setRestoring] = useState(() => Boolean(readToken()))
   const [authOpen, setAuthOpen] = useState(false)
+  const [tutorOpen, setTutorOpen] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const restoreLocation = useRef(!initialHash)
   const flushStudyState = useRef<(() => void) | null>(null)
@@ -238,7 +240,7 @@ export default function App() {
   }, [drawerOpen, mobile, mode, panel])
 
   useEffect(() => {
-    if (!drawerOpen) return
+    if (!drawerOpen || tutorOpen) return
     function dismiss(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -246,7 +248,7 @@ export default function App() {
     }
     window.addEventListener('keydown', dismiss)
     return () => window.removeEventListener('keydown', dismiss)
-  }, [drawerOpen])
+  }, [drawerOpen, tutorOpen])
 
   function chooseQuiz(chapter: Chapter) {
     if (!filtered(filter).some((item) => item.id === chapter.id)) setFilter('All')
@@ -286,6 +288,10 @@ export default function App() {
         <button aria-pressed={mode === 'study'} onClick={() => { if (mode !== 'study') showStudy(activeChapter) }}><Code2 size={16} /> Study <span>Mode</span></button>
       </nav>
       <div className="workspace-controls">
+        <button className="btn tutor-toggle" aria-label="Ask Tutor" title="Ask Tutor" aria-haspopup="dialog"
+          aria-controls="tutor-chat" aria-expanded={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}>
+          <MessageSquare size={16} /><span>Ask Tutor</span>
+        </button>
         <button className="btn theme-toggle" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -304,16 +310,18 @@ export default function App() {
         <button className="activity" onClick={() => showPanel('bookmarks')} title="Bookmarks" aria-label="Bookmarks" aria-pressed={mode === 'study' && panel === 'bookmarks'}><Bookmark size={21} /></button>
         <button className="activity" onClick={() => chooseQuiz(activeChapter)} title="Quiz Mode" aria-label="Switch to Quiz Mode" aria-pressed={mode === 'quiz'}><CircleHelp size={22} /></button>
         <button className="activity" onClick={() => showPanel('stats')} title="Progress / Stats" aria-label="Progress and stats" aria-pressed={mode === 'study' && panel === 'stats'}><ChartNoAxesColumnIncreasing size={22} /></button>
+        <button className="activity" title="Ask Tutor" aria-label="Ask Tutor" aria-haspopup="dialog" aria-controls="tutor-chat"
+          aria-expanded={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}><MessageSquare size={22} /></button>
       </nav>
       {drawerOpen && <button className="drawer-scrim mobile-only" aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
       {mode === 'quiz' && <div className="quiz-workspace">
         <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} rank={rank} loginStreak={user?.loginStreak}
           drawerOpen={drawerOpen} onFilter={chooseFilter} onChapter={chooseQuiz} />
-        <Quiz key={(user?.id ?? 'guest') + ':' + activeChapter.id} chapter={activeChapter} next={next} progress={progress} covered={drawerOpen || authOpen}
+        <Quiz key={(user?.id ?? 'guest') + ':' + activeChapter.id} chapter={activeChapter} next={next} progress={progress} covered={drawerOpen || authOpen || tutorOpen}
           answer={(q, option) => answer(activeChapter, q, option)} retry={() => retry(activeChapter.id)}
           onNext={chooseQuiz} openStudy={() => showStudy(activeChapter, true)} />
       </div>}
-      <Workbench visible={mode === 'study'} mobile={mobile} covered={drawerOpen || authOpen} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
+      <Workbench visible={mode === 'study'} mobile={mobile} covered={drawerOpen || authOpen || tutorOpen} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
         rank={rank} user={user} status={status} setStatus={setStatus} open={openTarget} />
     </main>
     <footer className="status-bar">
@@ -328,6 +336,8 @@ export default function App() {
         <span className="attribution-short">AIPython · CC BY-NC-SA</span>
       </a>
     </footer>
+    <TutorChat key={user?.id ?? 'guest'} open={tutorOpen} onClose={() => setTutorOpen(false)}
+      context={{ chapterId: activeChapter.id, chapterTitle: activeChapter.title, mode, filename: active?.filename }} />
     {authOpen && <AuthModal onClose={() => setAuthOpen(false)} onSignIn={(profile) => {
       storeToken(profile.token)
       applyProfile(profile, profile.token, true)

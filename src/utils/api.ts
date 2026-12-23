@@ -19,6 +19,9 @@ export interface StudyState {
   theme: Theme | null
 }
 export interface Profile { user: User; state: StudyState | null }
+export interface TutorContext { chapterId?: number; chapterTitle?: string; mode?: 'quiz' | 'study'; filename?: string }
+export interface TutorMessage { role: 'user' | 'assistant'; content: string }
+interface TutorQuestion { message: string; history?: TutorMessage[]; context?: TutorContext; sessionId?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -57,4 +60,10 @@ export function getProfile(token: string, signal: AbortSignal) {
 
 export function saveStudyState(token: string, body: string) {
   return request<{ ok: true }>('/state', { token, body, method: 'PUT', keepalive: true })
+}
+
+export function askTutor(input: TutorQuestion, signal: AbortSignal) {
+  return request<{ reply: string; provider: 'gemini' | 'devin'; sessionId?: string }>(
+    '/tutor/ask', { method: 'POST', body: JSON.stringify(input), signal },
+  )
 }

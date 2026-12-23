@@ -7,6 +7,7 @@ import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
 import pg from 'pg'
+import { askTutor, TutorError, validateTutorInput } from './tutor.mjs'
 
 const deriveKey = promisify(scrypt)
 const { DATABASE_URL, JWT_SECRET, NODE_ENV, PGSSLMODE, PORT, RENDER } = process.env
@@ -54,6 +55,7 @@ app.use('/api', cors(), express.json({ limit: '64kb' }), (_req, res, next) => {
   next()
 })
 const limitAuth = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, message: { error: 'Too many attempts. Try again in 15 minutes.' } })
+const limitTutor = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, message: { error: 'Too many tutor questions. Try again in 15 minutes.' } })
 
 function credentials(body) {
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
@@ -126,6 +128,15 @@ async function recordLoginStreak(userId, nowDate) {
 app.get('/api/health', async (_req, res) => {
   await pool.query('SELECT 1')
   res.json({ ok: true })
+})
+
+app.post('/api/tutor/ask', limitTutor, async (req, res) => {
+  try {
+    res.json(await askTutor(validateTutorInput(req.body)))
+  } catch (error) {
+    if (!(error instanceof TutorError)) throw error
+    res.status(error.status).json({ error: error.message })
+  }
 })
 
 app.post('/api/auth/register', limitAuth, async (req, res) => {
