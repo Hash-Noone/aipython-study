@@ -27,6 +27,18 @@ function readDrafts(): Record<string, string> {
   }
 }
 
+function writeDraft(key: string, value: string | undefined) {
+  try {
+    const latest = readDrafts()
+    if (value === undefined) delete latest[key]
+    else latest[key] = value
+    localStorage.setItem(draftsKey, JSON.stringify(latest))
+    return latest
+  } catch {
+    return undefined
+  }
+}
+
 export function Workbench({ visible, request, panel, progress, mark, quiz, status, setStatus, onChapter }: {
   visible: boolean; request: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void
   quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; onChapter(chapter: Chapter, dismissDrawer?: boolean): void
@@ -55,8 +67,12 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
   useEffect(() => { if (request) open(request, false) }, [request, open])
   useEffect(() => () => runner.dispose(), [runner])
   useEffect(() => {
-    try { localStorage.setItem(draftsKey, JSON.stringify(drafts)) } catch { /* Storage unavailable. */ }
-  }, [drafts])
+    function syncDrafts(event: StorageEvent) {
+      if (event.key === draftsKey || event.key === null) setDrafts(readDrafts())
+    }
+    window.addEventListener('storage', syncDrafts)
+    return () => window.removeEventListener('storage', syncDrafts)
+  }, [])
   useEffect(() => {
     if (visible && selected) tabStrip.current?.querySelector('.editor-tab.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [visible, selected])
@@ -68,8 +84,14 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
 
   function changeCode(value: string) {
     if (!selected || !file) return
+    const draft = value === file.code ? undefined : value
+    const latest = writeDraft(selected, draft)
+    if (latest) {
+      setDrafts(latest)
+      return
+    }
     setDrafts((current) => {
-      if (value !== file.code) return { ...current, [selected]: value }
+      if (draft !== undefined) return { ...current, [selected]: draft }
       if (!(selected in current)) return current
       const next = { ...current }
       delete next[selected]
