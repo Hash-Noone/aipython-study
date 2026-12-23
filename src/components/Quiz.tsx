@@ -97,7 +97,9 @@ export function Quiz({ chapter, next, progress, answer, retry, openStudy, onNext
         {mistakes.length > 0 && <button className="btn" onClick={() => setReview(!review)} aria-expanded={review}>{review ? 'Hide mistakes' : 'Review mistakes'}</button>}
         {review && mistakes.map((q) => <article className="mistake" key={q.id}>
           <span className="badge">{reference(chapter, q.sectionRef, q.page)}</span>
-          <h3>{q.prompt}</h3><p>Your answer: {q.options[attempt[q.id]] ?? 'Not answered'}</p>
+          <h3>{q.prompt}</h3>
+          {q.codeSnippet && <pre className="quiz-code"><code><CodeText code={q.codeSnippet} /></code></pre>}
+          <p>Your answer: {q.options[attempt[q.id]] ?? 'Not answered'}</p>
           <p className="good">Correct: {q.options[q.correctIndex]}</p><p>{q.explanation}</p>
         </article>)}
         <div className="card-actions">

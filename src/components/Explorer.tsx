@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { BookOpen, Check, ChevronDown, ChevronRight, Code2, FileText, Folder, FolderOpen, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, Code2, FileText, Folder, FolderOpen, Search } from 'lucide-react'
 import { appliedTracks, chapters, curriculum } from '../data'
 import type { Chapter } from '../data'
+import { guide } from '../utils/location'
+import type { Target } from '../utils/location'
 import { stats } from '../utils/progress'
 import type { Progress } from '../utils/progress'
 import { reference } from './Quiz'
 
-export type Panel = 'explorer' | 'search' | 'stats'
-export interface Target { chapter: Chapter; filename: string; section?: string }
-export const guide = 'README.md'
+export type Panel = 'explorer' | 'search' | 'bookmarks' | 'stats'
+const panelHeadings: Record<Panel, string> = { explorer: 'EXPLORER', search: 'SEARCH', bookmarks: 'BOOKMARKS', stats: 'PROGRESS / STATS' }
 export const tabKey = (target: Target) => target.chapter.id + '/' + target.filename
 
 const searchable = curriculum.flatMap<{ target: Target; label: string; text: string }>((chapter) => [
@@ -27,6 +28,7 @@ export function Explorer({ panel, active, open, progress }: {
   const [query, setQuery] = useState('')
   const terms = query.trim().toLowerCase().split(/\s+/)
   const results = query.trim() ? searchable.filter((result) => terms.every((word) => result.text.toLowerCase().includes(word))) : []
+  const bookmarks = searchable.filter(({ target }) => target.section && progress.bookmarks.includes(target.section))
   const totals = stats(progress, curriculum)
   const studied = Object.keys(progress.studied).length
   const sections = curriculum.reduce((total, chapter) => total + chapter.sections.length, 0)
@@ -54,7 +56,7 @@ export function Explorer({ panel, active, open, progress }: {
   }
 
   return <aside className="sidebar study-sidebar">
-    <header className="sidebar-heading">{panel === 'explorer' ? 'EXPLORER' : panel === 'search' ? 'SEARCH' : 'PROGRESS / STATS'}</header>
+    <header className="sidebar-heading">{panelHeadings[panel]}</header>
     {panel === 'explorer' && <div className="sidebar-scroll tree">
       <div className="tree-title"><ChevronDown size={15} /> AIPYTHON STUDIO</div>
       {chapters.map(folder)}
@@ -73,6 +75,13 @@ export function Explorer({ panel, active, open, progress }: {
         <span>{label}<small>{target.chapter.title}</small></span>
       </button>)}
     </div>}
+    {panel === 'bookmarks' && <div className="sidebar-scroll search-panel bookmarks-panel">
+      {bookmarks.length === 0 && <p className="muted">No bookmarked sections yet.</p>}
+      {bookmarks.map(({ target, label }) => <button className="search-result" key={target.section} onClick={() => open(target)}>
+        <Bookmark size={15} />
+        <span>{label}<small>{target.chapter.title}</small></span>
+      </button>)}
+    </div>}
     {panel === 'stats' && <div className="sidebar-scroll stats-panel">
       <BookOpen size={24} className="readme-icon" />
       <h2>Your learning progress</h2>
@@ -87,10 +96,15 @@ export function Explorer({ panel, active, open, progress }: {
   </aside>
 }
 
-export function StudyGuide({ target, progress, mark, open, quiz }: {
-  target: Target; progress: Progress; mark(section: string): void; open(target: Target): void; quiz(chapter: Chapter): void
+export function StudyGuide({ target, progress, mark, toggleBookmark, open, quiz }: {
+  target: Target; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
+  open(target: Target): void; quiz(chapter: Chapter): void
 }) {
   const { chapter } = target
+  const track = chapter.track === 'applied' ? appliedTracks : chapters
+  const index = track.indexOf(chapter)
+  const previous = track[index - 1], next = track[index + 1]
+  const unit = chapter.track === 'applied' ? 'Lab' : 'Chapter'
   return <article className="study-guide">
     <div className="eyebrow"><BookOpen size={15} /> {chapter.track === 'applied' ? 'APPLIED DATA & AI · LAB ' : 'AIPYTHON PDF · CHAPTER '}{String(chapter.id).padStart(2, '0')}</div>
     <h1>{chapter.title}</h1>
@@ -100,14 +114,28 @@ export function StudyGuide({ target, progress, mark, open, quiz }: {
         onClick={() => open({ chapter, filename: file.filename })}><Code2 size={15} /> {file.filename}</button>)}
       <button className="btn primary" onClick={() => quiz(chapter)}>Take Chapter Quiz <ChevronRight size={15} /></button>
     </div>
+    <nav className="card-actions" aria-label={unit + ' navigation'}>
+      <button className="btn" disabled={!previous} onClick={() => open({ chapter: previous, filename: guide })}>
+        <ArrowLeft size={15} /> Previous {unit}
+      </button>
+      <button className="btn" disabled={!next} onClick={() => open({ chapter: next, filename: guide })}>
+        Next {unit} <ArrowRight size={15} />
+      </button>
+    </nav>
     {chapter.sections.map((section) => <section className="section-card" key={section.number} id={'section-' + section.number}>
       <div className="row-between"><span className="badge">{reference(chapter, section.number, section.page)}</span>
         {progress.studied[section.number] && <span className="good"><Check size={15} /> Studied</span>}</div>
       <h2>{section.title}</h2>
       <p>{section.summary}</p>
       <ul>{section.keyPoints.map((point) => <li key={point}>{point}</li>)}</ul>
-      <label className="section-check"><input type="checkbox" checked={Boolean(progress.studied[section.number])}
-        onChange={() => mark(section.number)} /> Mark Section Studied</label>
+      <div className="section-actions">
+        <label className="section-check"><input type="checkbox" checked={Boolean(progress.studied[section.number])}
+          onChange={() => mark(section.number)} /> Mark Section Studied</label>
+        <button className="btn section-bookmark" aria-label={'Bookmark §' + section.number + ' ' + section.title}
+          aria-pressed={progress.bookmarks.includes(section.number)} onClick={() => toggleBookmark(section.number)}>
+          <Bookmark size={14} /> Bookmark
+        </button>
+      </div>
     </section>)}
   </article>
 }

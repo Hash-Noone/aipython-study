@@ -1,72 +1,91 @@
-import { useCallback, useState } from 'react'
-import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, GitBranch, PanelLeft, Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bookmark, BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, GitBranch, PanelLeft, Search } from 'lucide-react'
 import { curriculum } from './data'
 import type { Chapter } from './data'
-import type { Panel, Target } from './components/Explorer'
-import { guide } from './components/Explorer'
+import type { Panel } from './components/Explorer'
 import { filtered, Quiz, QuizRoadmap } from './components/Quiz'
 import type { Filter } from './components/Quiz'
 import { Workbench } from './components/Workbench'
-import { stats, useProgress } from './utils/progress'
+import { defaultLocation, guide, locationHash, parseLocation } from './utils/location'
+import type { Location, Target } from './utils/location'
+import { readLastLocation, rememberLocation, stats, useProgress } from './utils/progress'
 import type { PythonStatus } from './utils/pyodide'
 
-type Mode = 'quiz' | 'study'
-
 export default function App() {
-  const [mode, setMode] = useState<Mode>('quiz')
+  const [location, setLocation] = useState(() => parseLocation(window.location.hash) ?? readLastLocation() ?? defaultLocation)
   const [filter, setFilter] = useState<Filter>('All')
-  const [quizChapter, setQuizChapter] = useState(curriculum[0])
-  const [studyChapter, setStudyChapter] = useState(curriculum[0])
-  const [request, setRequest] = useState<Target>()
   const [panel, setPanel] = useState<Panel>('explorer')
   const [status, setStatus] = useState<PythonStatus>('Ready')
   const [drawer, setDrawer] = useState(false)
-  const { progress, answer, retry, mark } = useProgress()
-  const activeChapter = mode === 'quiz' ? quizChapter : studyChapter
+  const { progress, answer, retry, mark, toggleBookmark } = useProgress()
+  const { mode, chapter: activeChapter } = location
+  const active = location.mode === 'study' && location.filename !== null ? location : undefined
   const overall = stats(progress, curriculum)
-  const shown = filtered(filter)
-  const next = shown[shown.findIndex((chapter) => chapter.id === quizChapter.id) + 1]
+  const activeFilter = filtered(filter).includes(activeChapter) ? filter : 'All'
+  const shown = filtered(activeFilter)
+  const next = shown[shown.indexOf(activeChapter) + 1]
+
+  useEffect(() => {
+    function syncLocation() {
+      const nextLocation = parseLocation(window.location.hash) ?? defaultLocation
+      setLocation((current) => locationHash(current) === locationHash(nextLocation) ? current : nextLocation)
+      setDrawer(false)
+    }
+    window.addEventListener('hashchange', syncLocation)
+    window.addEventListener('popstate', syncLocation)
+    return () => {
+      window.removeEventListener('hashchange', syncLocation)
+      window.removeEventListener('popstate', syncLocation)
+    }
+  }, [])
+
+  useEffect(() => rememberLocation(location), [location])
+
+  function navigate(nextLocation: Location) {
+    const hash = locationHash(nextLocation)
+    if (hash !== window.location.hash) {
+      if (!parseLocation(window.location.hash)) history.replaceState(null, '', locationHash(location))
+      if (hash !== window.location.hash) history.pushState(null, '', hash)
+    }
+    setLocation(nextLocation)
+  }
 
   function chooseQuiz(chapter: Chapter) {
     if (!filtered(filter).some((item) => item.id === chapter.id)) setFilter('All')
-    setQuizChapter(chapter)
-    setMode('quiz')
+    navigate({ mode: 'quiz', chapter })
     setDrawer(false)
   }
 
   function chooseFilter(value: Filter) {
     setFilter(value)
     const list = filtered(value)
-    if (!list.includes(quizChapter)) setQuizChapter(list[0])
+    if (!list.includes(activeChapter)) navigate({ mode: 'quiz', chapter: list[0] })
   }
 
   function showStudy(chapter: Chapter, openPython = false) {
-    setRequest({ chapter, filename: openPython ? chapter.files[0]?.filename ?? guide : guide })
+    navigate({ mode: 'study', chapter, filename: openPython ? chapter.files[0]?.filename ?? guide : guide })
     setPanel('explorer')
-    setStudyChapter(chapter)
-    setMode('study')
     setDrawer(false)
   }
 
   function showPanel(nextPanel: Panel) {
     const alreadyOpen = mode === 'study' && panel === nextPanel && drawer
-    if (mode === 'quiz') setRequest({ chapter: quizChapter, filename: guide })
-    setMode('study')
+    if (mode === 'quiz') navigate({ mode: 'study', chapter: activeChapter, filename: guide })
     setPanel(nextPanel)
     setDrawer(!alreadyOpen)
   }
 
-  const onStudyChapter = useCallback((chapter: Chapter, dismissDrawer?: boolean) => {
-    setStudyChapter(chapter)
-    if (dismissDrawer) setDrawer(false)
-  }, [])
+  function openTarget(target: Target | undefined) {
+    navigate(target ? { ...target, mode: 'study' } : { mode: 'study', chapter: activeChapter, filename: null })
+    setDrawer(false)
+  }
 
   return <div className="studio">
     <header className="title-bar">
       <div className="brand"><span className="brand-icon"><Code2 size={19} /></span><strong>AIPython Studio</strong></div>
       <nav className="mode-switch" aria-label="Learning mode">
         <button aria-pressed={mode === 'quiz'} onClick={() => chooseQuiz(activeChapter)}><CircleHelp size={16} /> Quiz <span>Mode</span></button>
-        <button aria-pressed={mode === 'study'} onClick={() => { if (mode !== 'study') showStudy(quizChapter) }}><Code2 size={16} /> Study <span>Mode</span></button>
+        <button aria-pressed={mode === 'study'} onClick={() => { if (mode !== 'study') showStudy(activeChapter) }}><Code2 size={16} /> Study <span>Mode</span></button>
       </nav>
       <div className="workspace-label">LEARNING WORKSPACE</div>
     </header>
@@ -75,18 +94,19 @@ export default function App() {
         <button className="activity mobile-only" onClick={() => setDrawer(!drawer)} title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded={drawer}><PanelLeft size={21} /></button>
         <button className="activity" onClick={() => showPanel('explorer')} title="Explorer" aria-label="Explorer" aria-pressed={mode === 'study' && panel === 'explorer'}><Files size={22} /></button>
         <button className="activity" onClick={() => showPanel('search')} title="Search" aria-label="Search" aria-pressed={mode === 'study' && panel === 'search'}><Search size={22} /></button>
+        <button className="activity" onClick={() => showPanel('bookmarks')} title="Bookmarks" aria-label="Bookmarks" aria-pressed={mode === 'study' && panel === 'bookmarks'}><Bookmark size={21} /></button>
         <button className="activity" onClick={() => chooseQuiz(activeChapter)} title="Quiz Mode" aria-label="Switch to Quiz Mode" aria-pressed={mode === 'quiz'}><CircleHelp size={22} /></button>
         <button className="activity" onClick={() => showPanel('stats')} title="Progress / Stats" aria-label="Progress and stats" aria-pressed={mode === 'study' && panel === 'stats'}><ChartNoAxesColumnIncreasing size={22} /></button>
       </nav>
       {drawer && <button className="drawer-scrim mobile-only" aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
       {mode === 'quiz' && <div className="quiz-workspace">
-        <QuizRoadmap chapter={quizChapter} filter={filter} progress={progress} onFilter={chooseFilter} onChapter={chooseQuiz} />
-        <Quiz key={quizChapter.id} chapter={quizChapter} next={next} progress={progress}
-          answer={(q, option) => answer(quizChapter, q, option)} retry={() => retry(quizChapter.id)}
-          onNext={chooseQuiz} openStudy={() => showStudy(quizChapter, true)} />
+        <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} onFilter={chooseFilter} onChapter={chooseQuiz} />
+        <Quiz key={activeChapter.id} chapter={activeChapter} next={next} progress={progress}
+          answer={(q, option) => answer(activeChapter, q, option)} retry={() => retry(activeChapter.id)}
+          onNext={chooseQuiz} openStudy={() => showStudy(activeChapter, true)} />
       </div>}
-      <Workbench visible={mode === 'study'} request={request} panel={panel} progress={progress} mark={mark} quiz={chooseQuiz}
-        status={status} setStatus={setStatus} onChapter={onStudyChapter} />
+      <Workbench visible={mode === 'study'} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
+        status={status} setStatus={setStatus} open={openTarget} />
     </div>
     <footer className="status-bar">
       <span className="status-chapter"><GitBranch size={14} /> {String(activeChapter.id).padStart(2, '0')} · {activeChapter.title}</span>

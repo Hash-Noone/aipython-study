@@ -5,38 +5,40 @@ import type { Chapter } from '../data'
 import { createPythonRunner } from '../utils/pyodide'
 import type { PythonResult, PythonStatus } from '../utils/pyodide'
 import type { Progress } from '../utils/progress'
-import { Explorer, guide, StudyGuide, tabKey } from './Explorer'
-import type { Panel, Target } from './Explorer'
+import { guide } from '../utils/location'
+import type { Target } from '../utils/location'
+import { Explorer, StudyGuide, tabKey } from './Explorer'
+import type { Panel } from './Explorer'
 import { PythonEditor } from './PythonEditor'
 
 const terminalTabs = ['OUTPUT', 'PROBLEMS', 'PDF CHECKLIST'] as const
 type TerminalTab = typeof terminalTabs[number]
 const initialTarget = { chapter: curriculum[0], filename: guide }
 
-export function Workbench({ visible, request, panel, progress, mark, quiz, status, setStatus, onChapter }: {
-  visible: boolean; request: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void
-  quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; onChapter(chapter: Chapter, dismissDrawer?: boolean): void
+export function Workbench({ visible, active, panel, progress, mark, toggleBookmark, quiz, status, setStatus, open }: {
+  visible: boolean; active: Target | undefined; panel: Panel; progress: Progress; mark(section: string): void; toggleBookmark(section: string): void
+  quiz(chapter: Chapter): void; status: PythonStatus; setStatus(status: PythonStatus): void; open(target: Target | undefined): void
 }) {
-  const [tabs, setTabs] = useState([initialTarget] as Target[])
-  const [active, setActive] = useState<Target | undefined>(initialTarget)
+  const [tabs, setTabs] = useState<Target[]>(() => visible ? [] : [initialTarget])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [terminal, setTerminal] = useState<TerminalTab>('OUTPUT')
   const [result, setResult] = useState<PythonResult>()
   const [ranFile, setRanFile] = useState('')
   const [runner] = useState(createPythonRunner)
   const editorBody = useRef<HTMLDivElement>(null)
+  const activeTab = useRef<HTMLDivElement>(null)
   const selected = active && tabKey(active)
   const file = active?.chapter.files.find(({ filename }) => filename === active.filename)
   const code = selected && file ? drafts[selected] ?? file.code : ''
   const busy = status !== 'Ready'
 
-  const open = useCallback((target: Target, dismissDrawer = true) => {
-    setTabs((current) => current.some((tab) => tabKey(tab) === tabKey(target)) ? current : [...current, target])
-    setActive(target)
-    onChapter(target.chapter, dismissDrawer)
-  }, [onChapter])
-
-  useEffect(() => { if (request) open(request, false) }, [request, open])
+  useEffect(() => {
+    if (!active) return
+    setTabs((current) => current.some((tab) => tabKey(tab) === selected) ? current : [...current, active])
+  }, [active, selected])
+  useEffect(() => {
+    if (visible && selected) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [visible, selected, tabs])
   useEffect(() => () => runner.dispose(), [runner])
   useEffect(() => {
     if (!visible || !active) return
@@ -49,8 +51,7 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
     setTabs(next)
     if (tabKey(tabs[index]) === selected) {
       const neighbor = next[index] ?? next[index - 1]
-      setActive(neighbor)
-      if (neighbor) onChapter(neighbor.chapter)
+      open(neighbor)
     }
   }
 
@@ -84,7 +85,8 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
     <Explorer panel={panel} active={active} open={open} progress={progress} />
     <section className="editor-shell" aria-label="VS Code study editor">
       <div className="tab-strip" aria-label="Open editor tabs">
-        {tabs.map((target, index) => <div key={tabKey(target)} className={'editor-tab ' + (tabKey(target) === selected ? 'current' : '')}>
+        {tabs.map((target, index) => <div key={tabKey(target)} ref={tabKey(target) === selected ? activeTab : undefined}
+          className={'editor-tab ' + (tabKey(target) === selected ? 'current' : '')}>
           <button className="tab-select" aria-pressed={tabKey(target) === selected} title={target.chapter.title + ' / ' + target.filename}
             onClick={() => open({ ...target, section: undefined })}>
             {target.filename === guide ? <FileText size={15} className="readme-icon" /> : <Code2 size={15} className="python-icon" />}
@@ -103,7 +105,7 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
           change={(value) => setDrafts((current) => ({ ...current, [selected]: value }))}
           reset={() => setDrafts((current) => ({ ...current, [selected]: file.code }))}
           run={() => void run()} busy={busy} />
-          : active ? <StudyGuide target={active} progress={progress} mark={mark} open={open} quiz={quiz} />
+          : active ? <StudyGuide target={active} progress={progress} mark={mark} toggleBookmark={toggleBookmark} open={open} quiz={quiz} />
             : <div className="empty-editor"><Code2 size={40} /><h2>No file open</h2><p>Open a study guide or a Python file from the Explorer.</p></div>}
       </div>
       <section className="terminal" aria-label="Integrated terminal">
@@ -124,10 +126,14 @@ export function Workbench({ visible, request, panel, progress, mark, quiz, statu
           {terminal === 'PDF CHECKLIST' && <div className="terminal-checklist">
             {(chapter?.track === 'pdf' ? [chapter] : pdfChapters).map((item) => <div key={item.id}>
               <strong>{item.id}. {item.title}</strong>
-              {item.sections.map((section) => <label key={section.number}>
-                <input type="checkbox" checked={Boolean(progress.studied[section.number])} onChange={() => mark(section.number)} />
-                §{section.number} · p. {section.page} — {section.title}
-              </label>)}
+              {item.sections.map((section) => <div className="checklist-row" key={section.number}>
+                <input type="checkbox" aria-label={'Mark §' + section.number + ' studied'}
+                  checked={Boolean(progress.studied[section.number])} onChange={() => mark(section.number)} />
+                <button aria-current={active?.section === section.number ? 'location' : undefined}
+                  onClick={() => open({ chapter: item, filename: guide, section: section.number })}>
+                  §{section.number} · p. {section.page} — {section.title}
+                </button>
+              </div>)}
             </div>)}
           </div>}
         </div>

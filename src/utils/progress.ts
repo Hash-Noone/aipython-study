@@ -1,17 +1,30 @@
 import { useEffect, useState } from 'react'
 import { curriculum } from '../data'
 import type { Chapter, QuizQuestion } from '../data'
+import { locationHash, parseLocation } from './location'
+import type { Location } from './location'
 
 type Attempts = Record<string, number>
 export interface Progress {
   answers: Record<number, Attempts>
   best: Record<number, number>
   studied: Record<string, true>
+  bookmarks: string[]
   streak: number
 }
 
-const blank: Progress = { answers: {}, best: {}, studied: {}, streak: 0 }
+const blank: Progress = { answers: {}, best: {}, studied: {}, bookmarks: [], streak: 0 }
+const sectionNumbers = new Set(curriculum.flatMap((chapter) => chapter.sections.map(({ number }) => number)))
 const key = 'aipython-studio-progress-v1'
+const locationKey = 'aipython-studio-location-v1'
+
+export function readLastLocation() {
+  try { return parseLocation(localStorage.getItem(locationKey) ?? '') } catch { return undefined }
+}
+
+export function rememberLocation(location: Location) {
+  try { localStorage.setItem(locationKey, locationHash(location)) } catch { /* Storage unavailable. */ }
+}
 
 export function readProgress(raw: string | null): Progress {
   try {
@@ -29,7 +42,9 @@ export function readProgress(raw: string | null): Progress {
       if (Number.isInteger(score) && score >= 0 && score <= chapter.quiz.length) best[chapter.id] = score
       for (const section of chapter.sections) if (saved.studied?.[section.number] === true) studied[section.number] = true
     }
-    return { answers, best, studied, streak: Number.isSafeInteger(saved.streak) && saved.streak >= 0 ? saved.streak : 0 }
+    const savedBookmarks: unknown[] = Array.isArray(saved.bookmarks) ? saved.bookmarks : []
+    const bookmarks = [...new Set(savedBookmarks.filter((number): number is string => typeof number === 'string' && sectionNumbers.has(number)))]
+    return { answers, best, studied, bookmarks, streak: Number.isSafeInteger(saved.streak) && saved.streak >= 0 ? saved.streak : 0 }
   } catch {
     return blank
   }
@@ -66,6 +81,12 @@ export function useProgress() {
     answer: (chapter: Chapter, question: QuizQuestion, option: number) =>
       setProgress((current) => grade(current, chapter, question, option)),
     retry: (id: number) => setProgress((current) => ({ ...current, answers: { ...current.answers, [id]: {} } })),
+    toggleBookmark: (number: string) => setProgress((current) => ({
+      ...current,
+      bookmarks: current.bookmarks.includes(number)
+        ? current.bookmarks.filter((item) => item !== number)
+        : [...current.bookmarks, number],
+    })),
     mark: (number: string) => setProgress((current) => {
       const studied = { ...current.studied }
       if (studied[number]) delete studied[number]
