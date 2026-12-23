@@ -23,6 +23,12 @@ Run `TEST_DATABASE_URL=postgresql://localhost/aipython_study_test npm test` to t
 
 Render deployment uses a Node web service configured in `render.yaml`. Supply its own PostgreSQL `DATABASE_URL`; a static site cannot run the API and must be replaced by a web service.
 
+## Student tutor
+
+Set `GEMINI_API_KEY` on the Node API service to enable the tutor for guests and signed-in students. It defaults to `gemini-3.5-flash-lite`; set `GEMINI_MODEL` to override it.
+
+An optional `DEVIN_API_KEY` makes the tutor try Devin first, then Gemini if Devin cannot answer in time. Use a dedicated tutoring workspace without repository access, secrets, or integrations and with restricted networking; do not use a personal or production coding workspace for public student prompts. For the official Devin v1 API, `DEVIN_BOT_ID` is the ID of the tutoring playbook. If you configure a compatible `DEVIN_API_URL` on another host, the adapter sends the ID as `bot_id` instead.
+
 ## Attribution
 
 The PDF-aligned curriculum and adapted examples are based on [*AIPython* v0.9.18](https://aipython.org/) by David L. Poole and Alan K. Mackworth. The AIPython code and adaptations are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Examples in this project have been simplified for browser-based practice.

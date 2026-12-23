@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { AtSign, Award, Bookmark, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, Flame, GitBranch, MailCheck, Moon, PanelLeft, Search, Sun, Trophy } from 'lucide-react'
+import { AtSign, Award, Bookmark, ChartNoAxesColumnIncreasing, CircleHelp, Code2, Files, Flame, GitBranch, MailCheck, MessageSquare, Moon, PanelLeft, Search, Sun, Trophy } from 'lucide-react'
 import { curriculum } from './data'
 import type { Chapter } from './data'
 import type { Panel } from './components/Explorer'
@@ -8,6 +8,7 @@ import type { AuthOptions } from './components/AuthModal'
 import { Leaderboard } from './components/Leaderboard'
 import { filtered, filters, Quiz, QuizRoadmap } from './components/Quiz'
 import type { Filter } from './components/Quiz'
+import { TutorChat } from './components/TutorChat'
 import { Workbench } from './components/Workbench'
 import { defaultLocation, guide, locationHash, parseLocation } from './utils/location'
 import type { Location, Target } from './utils/location'
@@ -66,6 +67,7 @@ export default function App() {
   const [auth, setAuth] = useState<AuthOptions | null>(() => oauthReturn.error ? {
     initialError: `${oauthReturn.error === 'google' ? 'Google' : 'Apple'} sign-in did not finish. Try again or choose another sign-in method.`,
   } : null)
+  const [tutorOpen, setTutorOpen] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const restoreLocation = useRef(!initialHash)
   const flushStudyState = useRef<(() => void) | null>(null)
@@ -256,7 +258,7 @@ export default function App() {
   }, [drawerOpen, mobile, mode, panel])
 
   useEffect(() => {
-    if (!drawerOpen) return
+    if (!drawerOpen || tutorOpen) return
     function dismiss(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -264,7 +266,7 @@ export default function App() {
     }
     window.addEventListener('keydown', dismiss)
     return () => window.removeEventListener('keydown', dismiss)
-  }, [drawerOpen])
+  }, [drawerOpen, tutorOpen])
 
   function chooseQuiz(chapter: Chapter) {
     if (!filtered(filter).some((item) => item.id === chapter.id)) setFilter('All')
@@ -315,6 +317,10 @@ export default function App() {
         <button className="leaderboard-mode" aria-label="Leaderboard" aria-pressed={mode === 'leaderboard'} onClick={showLeaderboard}><Trophy size={16} /> <span>Leaderboard</span></button>
       </nav>
       <div className="workspace-controls">
+        <button className="btn tutor-toggle" aria-label="Ask Tutor" title="Ask Tutor" aria-haspopup="dialog"
+          aria-controls="tutor-chat" aria-expanded={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}>
+          <MessageSquare size={16} /><span>Ask Tutor</span>
+        </button>
         <button className="btn theme-toggle" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -338,12 +344,14 @@ export default function App() {
         <button className="activity" onClick={() => chooseQuiz(activeChapter)} title="Quiz Mode" aria-label="Switch to Quiz Mode" aria-pressed={mode === 'quiz'}><CircleHelp size={22} /></button>
         <button className="activity" onClick={showLeaderboard} title="Leaderboard" aria-label="Leaderboard" aria-pressed={mode === 'leaderboard'}><Trophy size={21} /></button>
         <button className="activity" onClick={() => showPanel('stats')} title="Progress / Stats" aria-label="Progress and stats" aria-pressed={mode === 'study' && panel === 'stats'}><ChartNoAxesColumnIncreasing size={22} /></button>
+        <button className="activity" title="Ask Tutor" aria-label="Ask Tutor" aria-haspopup="dialog" aria-controls="tutor-chat"
+          aria-expanded={tutorOpen} onClick={() => setTutorOpen(!tutorOpen)}><MessageSquare size={22} /></button>
       </nav>
       {drawerOpen && <button className="drawer-scrim mobile-only" aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
       {mode === 'quiz' && <div className="quiz-workspace">
         <QuizRoadmap chapter={activeChapter} filter={activeFilter} progress={progress} rank={rank} loginStreak={user?.loginStreak}
           drawerOpen={drawerOpen} onFilter={chooseFilter} onChapter={chooseQuiz} />
-        <Quiz key={(user?.id ?? 'guest') + ':' + activeChapter.id} chapter={activeChapter} next={next} progress={progress} covered={drawerOpen || Boolean(auth)}
+        <Quiz key={(user?.id ?? 'guest') + ':' + activeChapter.id} chapter={activeChapter} next={next} progress={progress} covered={drawerOpen || Boolean(auth) || tutorOpen}
           isSignedIn={Boolean(user)} restoring={restoring} onOpenAuth={() => setAuth({ reason: 'Sign in to keep your quiz results and choose a username for the leaderboard.' })}
           answer={(q, option) => answer(activeChapter, q, option)} retry={() => retry(activeChapter.id)}
           onNext={chooseQuiz} openStudy={() => showStudy(activeChapter, true)} />
@@ -351,7 +359,7 @@ export default function App() {
       {mode === 'leaderboard' && <Leaderboard user={user} token={session?.token} syncing={syncStatus === 'saving'} restoring={restoring}
         onUser={(user, token) => setUpdatedUser({ user, token })}
         onSignIn={() => setAuth({ reason: 'Sign in and choose a username to join the leaderboard.' })} onVerify={verifyEmail} />}
-      <Workbench visible={mode === 'study'} mobile={mobile} covered={drawerOpen || Boolean(auth)} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
+      <Workbench visible={mode === 'study'} mobile={mobile} covered={drawerOpen || Boolean(auth) || tutorOpen} active={active} panel={panel} progress={progress} mark={mark} toggleBookmark={toggleBookmark} quiz={chooseQuiz}
         rank={rank} user={user} status={status} setStatus={setStatus} open={openTarget} />
     </main>
     <footer className="status-bar">
@@ -366,6 +374,8 @@ export default function App() {
         <span className="attribution-short">AIPython · CC BY-NC-SA</span>
       </a>
     </footer>
+    <TutorChat key={user?.id ?? 'guest'} open={tutorOpen} onClose={() => setTutorOpen(false)}
+      context={{ chapterId: activeChapter.id, chapterTitle: activeChapter.title, mode: mode === 'leaderboard' ? undefined : mode, filename: active?.filename }} />
     {auth && <AuthModal {...auth} onClose={() => setAuth(null)} onSignIn={(profile) => {
       if (auth.verificationToken) setUpdatedUser({ user: profile.user, token: auth.verificationToken })
       else {
